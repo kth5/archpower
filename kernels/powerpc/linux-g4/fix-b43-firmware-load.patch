@@ -1,0 +1,99 @@
+From 31ce1c09900189cc4a885eb97bdd6d733f979dd3 Mon Sep 17 00:00:00 2001
+From: techflashYT <officialTechflashYT@gmail.com>
+Date: Fri, 27 Nov 2026 12:29:59 -0600
+Subject: [PATCH 1/1] wifi: b43: don't stall and fail on missing pcm fw
+
+Some missing firmware is not fatal.  We either have it or we don't.
+request_firmware will wait for userspace and return -ETIMEDOUT if it
+doesn't give us the file.  request_firmware_direct is more appropriate
+for the optional firmware, so it will immediately return -ENOENT if it
+is missing, which b43 already handles.
+---
+ drivers/net/wireless/broadcom/b43/main.c | 22 +++++++++++++++-------
+ drivers/net/wireless/broadcom/b43/main.h |  2 +-
+ 2 files changed, 16 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/net/wireless/broadcom/b43/main.c b/drivers/net/wireless/broadcom/b43/main.c
+index 23254c8a82b26..f2300d7ba2c33 100644
+--- a/drivers/net/wireless/broadcom/b43/main.c
++++ b/drivers/net/wireless/broadcom/b43/main.c
+@@ -2187,7 +2187,7 @@ static void b43_fw_cb(const struct firmware *firmware, void *context)
+ 
+ int b43_do_request_fw(struct b43_request_fw_context *ctx,
+ 		      const char *name,
+-		      struct b43_firmware_file *fw, bool async)
++		      struct b43_firmware_file *fw, bool async, bool optional)
+ {
+ 	struct b43_fw_header *hdr;
+ 	u32 size;
+@@ -2244,8 +2244,16 @@ int b43_do_request_fw(struct b43_request_fw_context *ctx,
+ 	 * request works. For this reason, we fall through here
+ 	 */
+ 	}
+-	err = request_firmware(&ctx->blob, ctx->fwname,
+-			       ctx->dev->dev->dev);
++	if (optional) {
++		/* Skip the sysfs fallback, so that a missing file is reported
++		 * as -ENOENT rather than as a timeout waiting for userspace.
++		 */
++		err = request_firmware_direct(&ctx->blob, ctx->fwname,
++					      ctx->dev->dev->dev);
++	} else {
++		err = request_firmware(&ctx->blob, ctx->fwname,
++				       ctx->dev->dev->dev);
++	}
+ 	if (err == -ENOENT) {
+ 		snprintf(ctx->errors[ctx->req_type],
+ 			 sizeof(ctx->errors[ctx->req_type]),
+@@ -2373,7 +2381,7 @@ static int b43_try_request_fw(struct b43_request_fw_context *ctx)
+ 	}
+ 	if (!filename)
+ 		goto err_no_ucode;
+-	err = b43_do_request_fw(ctx, filename, &fw->ucode, true);
++	err = b43_do_request_fw(ctx, filename, &fw->ucode, true, false);
+ 	if (err)
+ 		goto err_load;
+ 
+@@ -2385,7 +2393,7 @@ static int b43_try_request_fw(struct b43_request_fw_context *ctx)
+ 	else
+ 		goto err_no_pcm;
+ 	fw->pcm_request_failed = false;
+-	err = b43_do_request_fw(ctx, filename, &fw->pcm, false);
++	err = b43_do_request_fw(ctx, filename, &fw->pcm, false, true);
+ 	if (err == -ENOENT) {
+ 		/* We did not find a PCM file? Not fatal, but
+ 		 * core rev <= 10 must do without hwcrypto then. */
+@@ -2451,7 +2459,7 @@ static int b43_try_request_fw(struct b43_request_fw_context *ctx)
+ 	}
+ 	if (!filename)
+ 		goto err_no_initvals;
+-	err = b43_do_request_fw(ctx, filename, &fw->initvals, false);
++	err = b43_do_request_fw(ctx, filename, &fw->initvals, false, false);
+ 	if (err)
+ 		goto err_load;
+ 
+@@ -2513,7 +2521,7 @@ static int b43_try_request_fw(struct b43_request_fw_context *ctx)
+ 	}
+ 	if (!filename)
+ 		goto err_no_initvals;
+-	err = b43_do_request_fw(ctx, filename, &fw->initvals_band, false);
++	err = b43_do_request_fw(ctx, filename, &fw->initvals_band, false, false);
+ 	if (err)
+ 		goto err_load;
+ 
+diff --git a/drivers/net/wireless/broadcom/b43/main.h b/drivers/net/wireless/broadcom/b43/main.h
+index d94ab86e84951..1503ed2ff00ad 100644
+--- a/drivers/net/wireless/broadcom/b43/main.h
++++ b/drivers/net/wireless/broadcom/b43/main.h
+@@ -93,7 +93,7 @@ void b43_mac_switch_freq(struct b43_wldev *dev, u8 spurmode);
+ 
+ struct b43_request_fw_context;
+ int b43_do_request_fw(struct b43_request_fw_context *ctx, const char *name,
+-		      struct b43_firmware_file *fw, bool async);
++		      struct b43_firmware_file *fw, bool async, bool optional);
+ void b43_do_release_fw(struct b43_firmware_file *fw);
+ 
+ #endif /* B43_MAIN_H_ */
+-- 
+2.56.1
+
