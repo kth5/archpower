@@ -1,0 +1,133 @@
+From f7630b09cb087bc125526f19c9bf9e52aa56ada9 Mon Sep 17 00:00:00 2001
+From: techflashYT <officialTechflashYT@gmail.com>
+Date: Wed, 28 Oct 2026 18:21:44 -0500
+Subject: [PATCH] b43: fix dropped TX frames when PIO FIFO is full
+
+b43_pio_tx() reports a full TX FIFO as -EBUSY (after stopping the
+queue), but b43_tx_work() only requeued on -ENOSPC, which is what the
+DMA path returns. A PIO -EBUSY therefore fell through to
+ieee80211_free_txskb() and the frame was silently dropped instead of
+being retried.
+
+For core rev >= 8 the PIO queue size is hard-coded to 1920 bytes, so
+only a single full-sized frame fits and nearly every back-to-back frame
+hit this. On a Nintendo Wii with a BCM4318 over SDIO, the driver dropped
+2383 of 3572 UDP frames in one run, while the firmware ACKed everything
+it was actually given, hiding the loss from retry and failure counters.
+
+Requeue on -EBUSY, and make the PIO TX status handler clear the driver
+queue-stopped flag and kick tx_work as the DMA path does, else a
+requeued frame is never sent. Raise the rev >= 8 queue size to 4096 so
+more than one frame can be in flight.
+
+Also stop reading and acking the unused DMA rings 1-4 on every interrupt
+in PIO mode. Each register access is a slow SDIO transaction.
+
+Measured on a Nintendo Wii, which uses a BCM4318-based WiFi
+daughtercard.
+Wii TX: UDP loss at 2/4 Mbit/s offered went from 22%/49% to 0%, and 30s
+TCP from 0.59 to 3.1 Mbit/s.
+---
+ drivers/net/wireless/broadcom/b43/main.c | 47 +++++++++++++++---------
+ drivers/net/wireless/broadcom/b43/pio.c  | 10 ++++-
+ 2 files changed, 38 insertions(+), 19 deletions(-)
+
+diff --git a/drivers/net/wireless/broadcom/b43/main.c b/drivers/net/wireless/broadcom/b43/main.c
+index 817448e58e7f17..c5eb2e7dc355c6 100644
+--- a/drivers/net/wireless/broadcom/b43/main.c
++++ b/drivers/net/wireless/broadcom/b43/main.c
+@@ -2084,26 +2084,36 @@ static irqreturn_t b43_do_interrupt(struct b43_wldev *dev)
+ 
+ 	dev->dma_reason[0] = b43_read32(dev, B43_MMIO_DMA0_REASON)
+ 	    & 0x0001FC00;
+-	dev->dma_reason[1] = b43_read32(dev, B43_MMIO_DMA1_REASON)
+-	    & 0x0000DC00;
+-	dev->dma_reason[2] = b43_read32(dev, B43_MMIO_DMA2_REASON)
+-	    & 0x0000DC00;
+-	dev->dma_reason[3] = b43_read32(dev, B43_MMIO_DMA3_REASON)
+-	    & 0x0001DC00;
+-	dev->dma_reason[4] = b43_read32(dev, B43_MMIO_DMA4_REASON)
+-	    & 0x0000DC00;
+-/* Unused ring
+-	dev->dma_reason[5] = b43_read32(dev, B43_MMIO_DMA5_REASON)
+-	    & 0x0000DC00;
+-*/
++	if (!b43_using_pio_transfers(dev)) {
++		dev->dma_reason[1] = b43_read32(dev, B43_MMIO_DMA1_REASON)
++		    & 0x0000DC00;
++		dev->dma_reason[2] = b43_read32(dev, B43_MMIO_DMA2_REASON)
++		    & 0x0000DC00;
++		dev->dma_reason[3] = b43_read32(dev, B43_MMIO_DMA3_REASON)
++		    & 0x0001DC00;
++		dev->dma_reason[4] = b43_read32(dev, B43_MMIO_DMA4_REASON)
++		    & 0x0000DC00;
++	} else {
++		/* PIO only uses ring 0 (for RX_DONE). Every register access
++		 * is an SDIO transaction, which may be slow, so don't touch
++		 * the others. */
++		dev->dma_reason[1] = 0;
++		dev->dma_reason[2] = 0;
++		dev->dma_reason[3] = 0;
++		dev->dma_reason[4] = 0;
++	}
+ 
+ 	/* ACK the interrupt. */
+ 	b43_write32(dev, B43_MMIO_GEN_IRQ_REASON, reason);
+ 	b43_write32(dev, B43_MMIO_DMA0_REASON, dev->dma_reason[0]);
+-	b43_write32(dev, B43_MMIO_DMA1_REASON, dev->dma_reason[1]);
+-	b43_write32(dev, B43_MMIO_DMA2_REASON, dev->dma_reason[2]);
+-	b43_write32(dev, B43_MMIO_DMA3_REASON, dev->dma_reason[3]);
+-	b43_write32(dev, B43_MMIO_DMA4_REASON, dev->dma_reason[4]);
++	if (dev->dma_reason[1])
++		b43_write32(dev, B43_MMIO_DMA1_REASON, dev->dma_reason[1]);
++	if (dev->dma_reason[2])
++		b43_write32(dev, B43_MMIO_DMA2_REASON, dev->dma_reason[2]);
++	if (dev->dma_reason[3])
++		b43_write32(dev, B43_MMIO_DMA3_REASON, dev->dma_reason[3]);
++	if (dev->dma_reason[4])
++		b43_write32(dev, B43_MMIO_DMA4_REASON, dev->dma_reason[4]);
+ /* Unused ring
+ 	b43_write32(dev, B43_MMIO_DMA5_REASON, dev->dma_reason[5]);
+ */
+@@ -3611,7 +3621,10 @@ static void b43_tx_work(struct work_struct *work)
+ 				err = b43_pio_tx(dev, skb);
+ 			else
+ 				err = b43_dma_tx(dev, skb);
+-			if (err == -ENOSPC) {
++			/* The PIO path reports a full TX FIFO as -EBUSY (DMA uses
++			 * -ENOSPC). Either way the frame must be retried later,
++			 * not dropped. */
++			if (err == -ENOSPC || err == -EBUSY) {
+ 				wl->tx_queue_stopped[queue_num] = true;
+ 				b43_stop_queue(dev, queue_num);
+ 				skb_queue_head(&wl->tx_queue[queue_num], skb);
+diff --git a/drivers/net/wireless/broadcom/b43/pio.c b/drivers/net/wireless/broadcom/b43/pio.c
+index 8358b1d5c298ed..24cf40c25ff8ea 100644
+--- a/drivers/net/wireless/broadcom/b43/pio.c
++++ b/drivers/net/wireless/broadcom/b43/pio.c
+@@ -138,7 +138,10 @@ static struct b43_pio_txqueue *b43_setup_pioqueue_tx(struct b43_wldev *dev,
+ 
+ 	q->free_packet_slots = B43_PIO_MAX_NR_TXPACKETS;
+ 	if (q->rev >= 8) {
+-		q->buffer_size = 1920; //FIXME this constant is wrong.
++		/* The real size is unknown. 1920 only fits a single full-sized
++		 * frame, which serializes TX behind one status interrupt per
++		 * frame; 4096 is stable on a BCM4318 (core rev 9). */
++		q->buffer_size = 4096;
+ 	} else {
+ 		q->buffer_size = b43_piotx_read16(q, B43_PIO_TXQBUFSIZE);
+ 		q->buffer_size -= 80;
+@@ -587,9 +590,12 @@ void b43_pio_handle_txstatus(struct b43_wldev *dev,
+ 	list_add(&pack->list, &q->packets_list);
+ 
+ 	if (q->stopped) {
+-		b43_wake_queue(dev, q->queue_prio);
+ 		q->stopped = false;
++		dev->wl->tx_queue_stopped[q->queue_prio] = false;
++		b43_wake_queue(dev, q->queue_prio);
+ 	}
++	/* Frames may be waiting in the driver queue. */
++	ieee80211_queue_work(dev->wl->hw, &dev->wl->tx_work);
+ }
+ 
+ /* Returns whether we should fetch another frame. */

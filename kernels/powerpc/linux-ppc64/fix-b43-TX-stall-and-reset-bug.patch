@@ -1,0 +1,141 @@
+From 9f491a7a81a5ebe77a786b502b4dd5003039b4d5 Mon Sep 17 00:00:00 2001
+From: techflashYT <officialTechflashYT@gmail.com>
+Date: Fri, 27 Nov 2026 16:07:31 -0700
+Subject: [PATCH 1/1] wifi: b43: fix TX stall and reset bug
+
+The TX status FIFO holds under 16 reports.  It wraps and loses reports
+if the firmware pushes more before we read them.  The solution is to
+limit the number of frames which can be awaiting a report.
+
+Also fixes a bug where TX queues were kept stopped at reset, triggered
+by the above loss.
+---
+ drivers/net/wireless/broadcom/b43/dma.c  | 21 ++++++++++++++++++
+ drivers/net/wireless/broadcom/b43/dma.h  | 11 ++++++++++
+ drivers/net/wireless/broadcom/b43/main.c | 27 +++++++++++++++++++++++-
+ 3 files changed, 58 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/broadcom/b43/dma.c b/drivers/net/wireless/broadcom/b43/dma.c
+index 05da6987a8450..3a06b0610c4b4 100644
+--- a/drivers/net/wireless/broadcom/b43/dma.c
++++ b/drivers/net/wireless/broadcom/b43/dma.c
+@@ -1334,6 +1334,27 @@ static struct b43_dmaring *select_ring_by_priority(struct b43_wldev *dev,
+ 	return ring;
+ }
+ 
++/* Must this frame wait for TX status reports before it can be queued? */
++bool b43_dma_tx_window_full(struct b43_wldev *dev, struct sk_buff *skb)
++{
++	struct ieee80211_tx_info *info = IEEE80211_SKB_CB(skb);
++	struct b43_dma *dma = &dev->dma;
++	int used_slots;
++
++	if ((info->flags & IEEE80211_TX_CTL_SEND_AFTER_DTIM) &&
++	    dma->tx_ring_mcast->used_slots >=
++	    B43_TXSTATUS_WINDOW_MCAST * TX_SLOTS_PER_FRAME)
++		return true;
++
++	used_slots = dma->tx_ring_AC_BK->used_slots +
++		     dma->tx_ring_AC_BE->used_slots +
++		     dma->tx_ring_AC_VI->used_slots +
++		     dma->tx_ring_AC_VO->used_slots +
++		     dma->tx_ring_mcast->used_slots;
++
++	return used_slots >= B43_TXSTATUS_WINDOW * TX_SLOTS_PER_FRAME;
++}
++
+ int b43_dma_tx(struct b43_wldev *dev, struct sk_buff *skb)
+ {
+ 	struct b43_dmaring *ring;
+diff --git a/drivers/net/wireless/broadcom/b43/dma.h b/drivers/net/wireless/broadcom/b43/dma.h
+index f9f65bbe2d768..03650af78d726 100644
+--- a/drivers/net/wireless/broadcom/b43/dma.h
++++ b/drivers/net/wireless/broadcom/b43/dma.h
+@@ -174,6 +174,15 @@ struct b43_dmadesc_generic {
+ #define B43_DMA0_RX_FW598_BUFSIZE	(B43_DMA0_RX_FW598_FO + IEEE80211_MAX_FRAME_LEN)
+ #define B43_DMA0_RX_FW351_BUFSIZE	(B43_DMA0_RX_FW351_FO + IEEE80211_MAX_FRAME_LEN)
+ 
++/* The hardware TX status FIFO holds fewer than 16 reports. It wraps and loses
++ * reports if the firmware pushes more before the driver has read them. Limit
++ * the number of frames, over all TX rings together, which can be awaiting a
++ * report.
++ */
++#define B43_TXSTATUS_WINDOW		12
++/* Multicast frames wait for DTIM, don't let them use up the whole window */
++#define B43_TXSTATUS_WINDOW_MCAST	6
++
+ /* Pointer poison */
+ #define B43_DMA_PTR_POISON		((void *)ERR_PTR(-ENOMEM))
+ #define b43_dma_ptr_is_poisoned(ptr)	(unlikely((ptr) == B43_DMA_PTR_POISON))
+@@ -291,6 +300,8 @@ void b43_dma_free(struct b43_wldev *dev);
+ void b43_dma_tx_suspend(struct b43_wldev *dev);
+ void b43_dma_tx_resume(struct b43_wldev *dev);
+ 
++bool b43_dma_tx_window_full(struct b43_wldev *dev, struct sk_buff *skb);
++
+ int b43_dma_tx(struct b43_wldev *dev,
+ 	       struct sk_buff *skb);
+ void b43_dma_handle_txstatus(struct b43_wldev *dev,
+diff --git a/drivers/net/wireless/broadcom/b43/main.c b/drivers/net/wireless/broadcom/b43/main.c
+index f2300d7ba2c33..2a5a7f07ed235 100644
+--- a/drivers/net/wireless/broadcom/b43/main.c
++++ b/drivers/net/wireless/broadcom/b43/main.c
+@@ -3597,6 +3597,12 @@ static int b43_rng_init(struct b43_wl *wl)
+ 	return err;
+ }
+ 
++/* Stop the mac80211 queue once this many frames are waiting for room in the TX
++ * status window. Stopping it whenever the window is full would cost most of the
++ * TX throughput.
++ */
++#define B43_TX_BACKLOG_LIMIT	64
++
+ static void b43_tx_work(struct work_struct *work)
+ {
+ 	struct b43_wl *wl = container_of(work, struct b43_wl, tx_work);
+@@ -3613,7 +3619,20 @@ static void b43_tx_work(struct work_struct *work)
+ 	}
+ 
+ 	for (queue_num = 0; queue_num < B43_QOS_QUEUE_NUM; queue_num++) {
++		err = 0;
+ 		while (skb_queue_len(&wl->tx_queue[queue_num])) {
++			skb = skb_peek(&wl->tx_queue[queue_num]);
++			if (!b43_using_pio_transfers(dev) &&
++			    b43_dma_tx_window_full(dev, skb)) {
++				/* The next TX status report runs us again. */
++				if (skb_queue_len(&wl->tx_queue[queue_num]) >=
++				    B43_TX_BACKLOG_LIMIT) {
++					wl->tx_queue_stopped[queue_num] = true;
++					b43_stop_queue(dev, queue_num);
++					err = -EBUSY;
++				}
++				break;
++			}
+ 			skb = skb_dequeue(&wl->tx_queue[queue_num]);
+ 			if (b43_using_pio_transfers(dev))
+ 				err = b43_pio_tx(dev, skb);
+@@ -4415,6 +4434,7 @@ static struct b43_wldev * b43_wireless_core_stop(struct b43_wldev *dev)
+ /* Locking: wl->mutex */
+ static int b43_wireless_core_start(struct b43_wldev *dev)
+ {
++	int queue_num;
+ 	int err;
+ 
+ 	B43_WARN_ON(b43_status(dev) != B43_STAT_INITIALIZED);
+@@ -4437,7 +4457,12 @@ static int b43_wireless_core_start(struct b43_wldev *dev)
+ 		}
+ 	}
+ 
+-	/* We are ready to run. */
++	/* We are ready to run. Forget about queues which were stopped because
++	 * their ring was full before a controller restart: no TX status will
++	 * ever arrive to restart them.
++	 */
++	for (queue_num = 0; queue_num < B43_QOS_QUEUE_NUM; queue_num++)
++		dev->wl->tx_queue_stopped[queue_num] = false;
+ 	ieee80211_wake_queues(dev->wl->hw);
+ 	b43_set_status(dev, B43_STAT_STARTED);
+ 
+-- 
+2.56.1
+
