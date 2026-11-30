@@ -3,6 +3,9 @@
 # Maintainer: Caleb Maclennan <caleb@alerque.com>
 # Contributor: Rémy Oudompheng <remy@archlinux.org>
 
+apb_arch_hint=powerpc64le
+apb_output_timeout=7200
+
 pkgbase=texlive-texmf
 pkgname=(texlive-doc texlive-meta)
 # generate collections with ./list-collections
@@ -10,9 +13,9 @@ _collections=( basic bibtexextra binextra context fontsextra fontsrecommended fo
 for _coll in ${_collections[@]}; do
   pkgname+=(texlive-$_coll)
 done
-_rev=74725
-pkgver=2025.2
-pkgrel=2
+_rev=78408
+pkgver=2026.1
+pkgrel=1
 pkgdesc='TeX Live - '
 license=(GPL)
 arch=(any)
@@ -24,7 +27,6 @@ source=(svn://tug.org/texlive/tags/texlive-$pkgver/Master/texmf-dist#revision=$_
         svn://tug.org/texlive/tags/texlive-$pkgver/Master/bin/x86_64-linux#revision=$_rev
         09-texlive-fonts.conf
         texmf.cnf.patch
-        texmfcnf.lua.patch
         70-mktexlsr.hook
         71-texlive-language.hook
         texlive-language.script
@@ -34,32 +36,32 @@ source=(svn://tug.org/texlive/tags/texlive-$pkgver/Master/texmf-dist#revision=$_
         texlive-updmap.script
         80-mtxrun.hook
         mtxrun.script
-        https://gitlab.com/git-latexdiff/git-latexdiff/-/commit/a0aa6bad.patch)
+        https://files.pythonhosted.org/packages/30/b7/4fa3729952938e6e69e2a3a51c5a74480ce7a031d344830806dde5fb2210/latexminted-0.7.1-py3-none-any.whl
+        minted-3.8.patch)
 sha256sums=('SKIP'
             'SKIP'
             'SKIP'
             '5e79c40cf3ab93348fc89e97890198601767ea2c8fea89ea76088c17a2b35962'
-            '04fe1843336ee0707794497a7179abc31d5fc5148119e5b9b5f6c5de0962fa59'
-            '758c6593be7d0ee7e50095d08401a9fd3ea16db2f6b8bf22a8682fa82334a24f'
+            'b91ddb3a84ae13ee4030391ce113070ecb7058accc71df237fd99578ef360bd9'
             '95f6540c49b11f1ece8010d76b53ca90efd61e1831530562bfcde4350f6c1db1'
-            'e6d399faee55ba461cf7e617f2369f5c516de292b28afc6665c9e3fe2b821973'
+            '64c31485302e9fa8dafe15043d65aae240512054cd642532eb5cfc3bd9b1103e'
             'c64c2a6371e94b0f67799c0ac84ea74d8edbc181b26672aa15b8132ec5fbabc3'
-            '9b99f197c71149b03355f7c24ee1e07f54a1262bb030756fe660b9aa715a184f'
+            '47574c612b2b9265e63fa50d304353a066f2c89a4d89a0fe4eaf46ec5693c20c'
             'f96e9f815fa0a4b85e677f2a9215d9106b8abe46eceb3f3e36a6c76eda3e4a85'
             '2141c0842668fb937fd21ca2fae39b642c9665656e404a0d4ee7bdc477bf51fe'
             'ee6e76192a5ad880a2152cd7900b86c8465239fb228045a2f8360b0d7a449f4a'
             'f6bb67db32d37ca15eba88bd15d8b9882c61915f98bc8d7c3c21a66c8cf8f019'
             '98b730e917281227e29077ba5689ad78baee0af3859b55966b2604c6a85f1305'
-            'e6b754b49563531ec737891ae7c9ad3d2e5bc716e0718ae7bfda298463af48f1')
+            '30d49c11bfef387eb9365bc81edff3fbb4f9da49a5ae3b79ace179577f060e15'
+            '95e97799874e82f1f30976cf266e46910c2c110ff91bc8e2405b818b0097d449')
 options=(!strip) # Nothing to strip, save packaging time
 
 prepare() {
+# Update minted for Python 3.14 compatibility
+  patch -p1 < minted-3.8.patch
+
 # Customize configuration
   patch -d texmf-dist/web2c -p0 < texmf.cnf.patch
-  patch -d texmf-dist/web2c -p0 < texmfcnf.lua.patch
-
-# Fix git-latexdiff
-  patch -d texmf-dist/scripts/git-latexdiff -p1 < a0aa6bad.patch
 
   # Copy files where format and maps will be extracted from
   cp texmf-dist/web2c/{fmtutil.cnf,updmap.cfg,texmf.cnf} .
@@ -136,7 +138,8 @@ _package() {
   pkgdesc+="`cat pkgdesc-$1`"
   [[ -s depends-$1 ]] && depends+=(`cat depends-$1`)
 # jadetex depends on ulem and marvosym
-  [[ $1 == formatsextra ]] && depends+=(texlive-plaingeneric texlive-fontsrecommended texlive-latexrecommended)
+  [[ $1 == formatsextra ]] && depends+=(texlive-plaingeneric texlive-latexrecommended)
+  [[ $1 == latexrecommended ]] && depends+=(texlive-fontsrecommended)
   [[ $1 == xetex ]] && depends+=(texlive-latex)
   [[ $1 == latex || $1 == binextra ]] && depends+=(dvisvgm)
   [[ $1 == context ]] && optdepends+=('luametatex: LuaMetaTeX engine')
@@ -163,6 +166,7 @@ _package() {
                  'perl-ipc-system-simple: for latex-git-log'
                  'python: for de-macro, dviasm, pythontex'
                  'texlive-latexrecommended: for pdfjam'
+                 'texlive-luatex: for tex4ebook'
                  'wdiff: for texdiff')
     conflicts=(git-latexdiff)
     provides=(git-latexdiff)
@@ -261,6 +265,12 @@ _package() {
     backup=(etc/texmf/ttf2pk/ttf2pk.cfg)
   # copy config files to $TEXMFCONFIG tree
     install -Dm644 "$pkgdir"/usr/share/texmf-dist/ttf2pk/ttf2pk.cfg -t "$pkgdir"/etc/texmf/ttf2pk/
+  fi
+
+# Update latexminted for Python 3.14 compatibility
+  if [[ $1 == latexextra ]]; then
+    rm "$pkgdir"/usr/share/texmf-dist/scripts/minted/latexminted-0.6.0-py3-none-any.whl
+    cp "$srcdir"/latexminted-0.7.1-py3-none-any.whl "$pkgdir"/usr/share/texmf-dist/scripts/minted/
   fi
 }
   
