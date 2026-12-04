@@ -1,0 +1,146 @@
+Subject: Restore POWER8E and POWER8NVL CPU models
+
+Revert upstream commit f73b31686fe83ec4ee078504897e53d97bb63ea9.
+POWER8E and POWER8NVL KVM hosts need these PVRs for -cpu host.
+
+diff --git a/docs/about/deprecated.rst b/docs/about/deprecated.rst
+index e18f474e059315a6943149d51c870a8edb1b83b8..1ba7012fa197922f0ae722dff94b5f98aeadce20 100644
+--- a/docs/about/deprecated.rst
++++ b/docs/about/deprecated.rst
+@@ -216,6 +216,15 @@ in the QEMU object model anymore. ``Sun-UltraSparc-IIIi+`` and
+ but for consistency these will get removed in a future release, too.
+ Use ``Sun-UltraSparc-IIIi-plus`` and ``Sun-UltraSparc-IV-plus`` instead.
+ 
++Power8E and Power8NVL CPUs and corresponding Pnv chips (since 10.1)
++'''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''''
++
++The Power8E and Power8NVL variants of Power8 are not really useful anymore
++in qemu, and are old and unmaintained now.
++
++The CPUs as well as corresponding Power8NVL and Power8E PnvChips will also
++be considered deprecated.
++
+ System emulator machines
+ ------------------------
+ 
+diff --git a/docs/about/removed-features.rst b/docs/about/removed-features.rst
+index 0735b4ea1d536e13d6df40517313017b868dafdc..e2fdcf87ee39f8ddf0830f70777f9c76adecfef1 100644
+--- a/docs/about/removed-features.rst
++++ b/docs/about/removed-features.rst
+@@ -1038,14 +1038,6 @@ initial RISC-V QEMU port. Its usage was always been unclear: users don't know
+ what to expect from a CPU called 'any', and in fact the CPU does not do anything
+ special that isn't already done by the default CPUs rv32/rv64.
+ 
+-Power8E and Power8NVL CPUs (removed in 11.1)
+-''''''''''''''''''''''''''''''''''''''''''''
+-
+-The Power8E and Power8NVL variants of Power8 are not really useful anymore
+-in qemu, and are old and unmaintained.
+-Hence, the CPUs as well as corresponding Power8NVL and Power8E PnvChips have
+-been removed
+-
+ System accelerators
+ -------------------
+ 
+diff --git a/docs/system/ppc/pseries.rst b/docs/system/ppc/pseries.rst
+index 8bd8eae617d2869e97efd63d1000786634321363..107091a37f0495c8abe0d6d65a9f57611a4b8a65 100644
+--- a/docs/system/ppc/pseries.rst
++++ b/docs/system/ppc/pseries.rst
+@@ -16,7 +16,7 @@ Supported devices
+ 
+  * Multi processor support for many Power processors generations:
+    - POWER7, POWER7+
+-   - POWER8
++   - POWER8, POWER8NVL
+    - POWER9
+    - Power10
+    - Power11
+diff --git a/hw/ppc/spapr_cpu_core.c b/hw/ppc/spapr_cpu_core.c
+index 9a9351991c953098255b2b7a0fb95a5c6f3a9917..41e37103c043e2f558d7c2146486bbe70223aa3f 100644
+--- a/hw/ppc/spapr_cpu_core.c
++++ b/hw/ppc/spapr_cpu_core.c
+@@ -408,6 +408,8 @@ static const TypeInfo spapr_cpu_core_type_infos[] = {
+     DEFINE_SPAPR_CPU_CORE_TYPE("power7_v2.3"),
+     DEFINE_SPAPR_CPU_CORE_TYPE("power7p_v2.1"),
+     DEFINE_SPAPR_CPU_CORE_TYPE("power8_v2.0"),
++    DEFINE_SPAPR_CPU_CORE_TYPE("power8e_v2.1"),
++    DEFINE_SPAPR_CPU_CORE_TYPE("power8nvl_v1.0"),
+     DEFINE_SPAPR_CPU_CORE_TYPE("power9_v2.0"),
+     DEFINE_SPAPR_CPU_CORE_TYPE("power9_v2.2"),
+     DEFINE_SPAPR_CPU_CORE_TYPE("power10_v2.0"),
+diff --git a/target/ppc/cpu-models.c b/target/ppc/cpu-models.c
+index aa13654e83e81db477d3d8bad3e50c69be9c8831..26b6debcfc9679bf4e567d7cf7062251db70dfb2 100644
+--- a/target/ppc/cpu-models.c
++++ b/target/ppc/cpu-models.c
+@@ -734,8 +734,12 @@
+                 "POWER7 v2.3")
+     POWERPC_DEF("power7p_v2.1",  CPU_POWERPC_POWER7P_v21,            POWER7,
+                 "POWER7+ v2.1")
++    POWERPC_DEPRECATED_CPU("power8e_v2.1",  CPU_POWERPC_POWER8E_v21, POWER8,
++                "POWER8E v2.1", "CPU is unmaintained.")
+     POWERPC_DEF("power8_v2.0",   CPU_POWERPC_POWER8_v20,             POWER8,
+                 "POWER8 v2.0")
++    POWERPC_DEPRECATED_CPU("power8nvl_v1.0", CPU_POWERPC_POWER8NVL_v10, POWER8,
++                "POWER8NVL v1.0", "CPU is unmaintained.")
+     POWERPC_DEF("power9_v2.0",   CPU_POWERPC_POWER9_DD20,            POWER9,
+                 "POWER9 v2.0")
+     POWERPC_DEF("power9_v2.2",   CPU_POWERPC_POWER9_DD22,            POWER9,
+@@ -914,7 +918,9 @@ PowerPCCPUAlias ppc_cpu_aliases[] = {
+     { "power7", "power7_v2.3" },
+     { "power7+", "power7p_v2.1" },
+     { "power7+_v2.1", "power7p_v2.1" },
++    { "power8e", "power8e_v2.1" },
+     { "power8", "power8_v2.0" },
++    { "power8nvl", "power8nvl_v1.0" },
+     { "power9", "power9_v2.2" },
+     { "power10", "power10_v2.0" },
+     { "power11", "power11_v2.0" },
+diff --git a/target/ppc/cpu-models.h b/target/ppc/cpu-models.h
+index ef019cdb1f3c0447fbce4a9014bce8bd9e260b5f..a439eb37ee41802d22b6d4efa2b5ea25c709719c 100644
+--- a/target/ppc/cpu-models.h
++++ b/target/ppc/cpu-models.h
+@@ -341,8 +341,12 @@ enum {
+     CPU_POWERPC_POWER7_v23         = 0x003F0203,
+     CPU_POWERPC_POWER7P_BASE       = 0x004A0000,
+     CPU_POWERPC_POWER7P_v21        = 0x004A0201,
++    CPU_POWERPC_POWER8E_BASE       = 0x004B0000,
++    CPU_POWERPC_POWER8E_v21        = 0x004B0201,
+     CPU_POWERPC_POWER8_BASE        = 0x004D0000,
+     CPU_POWERPC_POWER8_v20         = 0x004D0200,
++    CPU_POWERPC_POWER8NVL_BASE     = 0x004C0000,
++    CPU_POWERPC_POWER8NVL_v10      = 0x004C0100,
+     CPU_POWERPC_POWER9_BASE        = 0x004E0000,
+     CPU_POWERPC_POWER9_DD1         = 0x004E1100,
+     CPU_POWERPC_POWER9_DD20        = 0x004E1200,
+diff --git a/target/ppc/cpu_init.c b/target/ppc/cpu_init.c
+index c23ef680bc6a03d879abb5de4bf300bf1d14447e..57fdf76aa61cc5db3aad3f37dc7f1d1368a1739c 100644
+--- a/target/ppc/cpu_init.c
++++ b/target/ppc/cpu_init.c
+@@ -6311,6 +6311,12 @@ static bool ppc_pvr_match_power8(PowerPCCPUClass *pcc, uint32_t pvr, bool best)
+         if (base == CPU_POWERPC_POWER8_BASE) {
+             return true;
+         }
++        if (base == CPU_POWERPC_POWER8E_BASE) {
++            return true;
++        }
++        if (base == CPU_POWERPC_POWER8NVL_BASE) {
++            return true;
++        }
+     }
+     if (base != pcc_base) {
+         return false;
+diff --git a/target/ppc/kvm.c b/target/ppc/kvm.c
+index 116b39a00f4e1f8ce86b6321dcfdbf1a4d7eb5cb..19d41c8e91aefa941fe5a8e0466e1c355c52963e 100644
+--- a/target/ppc/kvm.c
++++ b/target/ppc/kvm.c
+@@ -2439,7 +2439,9 @@ static bool kvmppc_power8_host(void)
+ #ifdef TARGET_PPC64
+     {
+         uint32_t base_pvr = CPU_POWERPC_POWER_SERVER_MASK & mfpvr();
+-        ret = (base_pvr == CPU_POWERPC_POWER8_BASE);
++        ret = (base_pvr == CPU_POWERPC_POWER8E_BASE) ||
++              (base_pvr == CPU_POWERPC_POWER8NVL_BASE) ||
++              (base_pvr == CPU_POWERPC_POWER8_BASE);
+     }
+ #endif /* TARGET_PPC64 */
+     return ret;
