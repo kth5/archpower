@@ -5,43 +5,53 @@
 # Contributor: Daniel Micay <danielmicay@gmail.com>
 # Contributor: userwithuid <userwithuid@gmail.com>
 
-# LTO passes may not produce any output for quite some time
-# especially on slower systems
-apb_output_timeout=7200
-
 pkgbase=rust
 pkgname=(
   rust
   rust-src
   rust-wasm
+  rustc-dev
+
+  # x86_64 only
+  lib32-rust-libs
+
+  # cross targets
+  rust-aarch64-gnu
+  rust-aarch64-musl
 )
+case "${CARCH}" in
+  aarch64|loong64|riscv64|x86_64) pkgname+=(rust-musl) ;;
+esac
+pkgver=1.100.1
+pkgrel=1
 epoch=1
-pkgver=1.99.1
-pkgrel=2
 pkgdesc="Systems programming language focused on safety, speed and concurrency"
 url=https://www.rust-lang.org/
-arch=(powerpc64le powerpc64 powerpc espresso)
+arch=(aarch64 loong64 riscv64 x86_64 powerpc64le powerpc64 powerpc espresso)
 license=("Apache-2.0 OR MIT")
-options=(
-  !emptydirs
-  !lto
-)
-[ "${CARCH}" == 'powerpc' ] && options+=(!debug)
 depends=(
+  bash
+  compiler-rt
   curl
   gcc
-  gcc-libs
+  glibc
+  libgcc
   libgit2
   libssh2
+  libstdc++
+  lld
+  llvm # for llvm-objcopy
   llvm-libs
+  openssl
+  sqlite
+  zlib
 )
+_llvmver=23.1.7
 makedepends=(
-  clang
+  "clang=$_llvmver"
+  "llvm=$_llvmver"
   cmake
   libffi
-  lld
-  llvm
-  llvm-libs
   ninja
   perl
   python
@@ -49,12 +59,44 @@ makedepends=(
   wasi-libc
   wasm-component-ld
 )
+makedepends_loong64=(
+  aarch64-linux-gnu-gcc
+  aarch64-linux-gnu-glibc
+  musl-aarch64
+  musl-x86_64
+  musl
+)
+makedepends_riscv64=(
+  aarch64-linux-gnu-gcc
+  aarch64-linux-gnu-glibc
+  musl-aarch64
+  musl-x86_64
+  musl
+)
+makedepends_x86_64=(
+  aarch64-linux-gnu-gcc
+  aarch64-linux-gnu-glibc
+  lib32-gcc-libs
+  lib32-glibc
+  musl-aarch64
+  musl
+)
 checkdepends=(
   gdb
   procps-ng
 )
+options=(
+  !emptydirs
+  !lto
+)
+case "${CARCH}" in
+  powerpc) options+=(!debug) ;;
+esac
+
 source=(
-  "https://static.rust-lang.org/dist/rustc-$pkgver-src.tar.gz"{,.asc}
+  "https://static.rust-lang.org/dist/rustc-$pkgver-src.tar.xz"{,.asc}
+  "https://github.com/llvm/llvm-project/releases/download/llvmorg-$_llvmver/llvm-project-$_llvmver.src.tar.xz"
+
   # Patch bootstrap so that rust-analyzer-proc-macro-srv
   # is in /usr/lib instead of /usr/libexec
   0001-bootstrap-Change-libexec-dir.patch
@@ -69,24 +111,52 @@ source=(
   # Use our *-pc-linux-gnu targets, making LTO with clang simpler
   0004-compiler-Change-LLVM-targets.patch
 
-  # Use our aarch64-linux-gnu-gcc
-  0005-compiler-Use-aarch64-linux-gnu-gcc-to-link-aarch64-t.patch
+  # Use our ld.lld
+  0005-compiler-Use-ld.lld-by-default.patch
+
+  # Use our target-specific GCCs, like aarch64-linux-gnu-gcc
+  0006-compiler-Use-target-specific-GCC-linkers.patch
+
+  # Make the riscv64 musl target behave like the x86_64 musl target
+  0007-compiler-Link-riscv64-musl-statically.patch
 
   # Prefer "lib" over "lib64"
-  0006-compiler-Swap-primary-and-secondary-lib-dirs.patch
+  0008-compiler-Swap-primary-and-secondary-lib-dirs.patch
 
-  # ArchPOWER powerpc64 is ELFv2
+  # lld-linked 32-bit big-endian PowerPC binaries crash; use GNU ld there
+  0009-compiler-Use-GNU-ld-for-powerpc-unknown-linux-gnu.patch
+
+  # powerpc64 is ELFv2
   hotfix-abi.powerpc64.elfv2.patch
 )
-b2sums=('4f69a9814c0512c297f794ad0f1c2f262b6f36d4de52211e925665a71a30f932abbe2aee9e8e15a561912b13ccff25d042259273b5d226be711c754264ac5866'
+source_aarch64=(bootstrap.aarch64.toml)
+source_loong64=(bootstrap.loong64.toml)
+source_powerpc=(bootstrap.powerpc.toml)
+source_powerpc64=(bootstrap.powerpc64.toml)
+source_powerpc64le=(bootstrap.powerpc64le.toml)
+
+source_riscv64=(bootstrap.riscv64.toml)
+source_x86_64=(bootstrap.x86_64.toml)
+b2sums=('3e0e6e84d1f7b0ff36b505811c598e34c42d25029ed6b488a41060cb4eea0cceb29271cf1146753270d13e7f27fcff0bc66ffd9083cc9fb68df3e1541be21876'
         'SKIP'
-        '48d81e3cfb2009426ca5ee22f2e17a0fb5b253507892fe77489d080ee78d8094dc959f35def651f8518669f85a024986d821e4666afc31bf78ce320bf2aa7c57'
-        '45946e9789dd75f7c61e3c99ffc6c20dce8c6a86c2abed807969f46c3f463a5c9801156ca4aab8c88748e51ba7d451c934aaf093707b29367de3bf5fa2579a46'
-        '73498b1a504e4f7f4a3e3ba9f79b02b475e2cbc6e5ba65f633add3dc1aca2a2097094ca0e6a933614f461285ef8a82d360f4b3b199a178e4f85d85a705df27c7'
-        'edb55e641b6b8ef70e8a696cc13ca5907c3c0cb48982b515034f4a0fd66520215cd5447bc16d61ac81b5fcc92b752b3195acaa171ed1cf63f2accf51ed12ec50'
-        '40e14ccc8b5dfff5d87f43a8763d1d2a49435c7a76633a920648a43dd25df0ab056107722ccdc574d9d603322699c6f3990878e19ab25d5e0117689d8f6b99b8'
-        '3db6d42bb77db44fc220084314b015280507d4afe81990baefdb6c9303d7b9e102497042c67969105b7d1d6206e947f29ec44788299ee8b7e39562be610091aa'
+        'ff329786781e35a1aec4ecb25ad2a9b755280c39aa9677ece17bc85a36d25a8482a2e4e58597528b87eb0b50ce35792c4dbdad4a12c04e083879d636e9daf513'
+        'f4fe82dd8cf52896b3a9c594c14286d23cb5a86c2a41196549671933ed54822ff4edcecf9937227d6856e4fa5d19986fbb9cf459632e7d5982c2ed9a12cb7789'
+        'a5683252408e6063dee096af076aecd74d926245311bb0b5396631184c3dd8895d3ef4b1c2f06eaf0db3b40fcb18fa2fa1b4f0fbf35388abb6c6bc545e944c84'
+        '3b7a1f621e231f1e4b378b783a515188da7b16d925584a5bc42cd9327394b72c8305cb1365fa37ef411384a2719f895ecfed71e0c01dc37a450a477ed01be0bd'
+        'b5a7180c7d4a380e2aaa056951f0d800bbf8b97748ed963bbbf234bdd82b2cae0f80a3f03476f8c23dddce4179c7f0804762746075a8bac95f6ab7b726a0c98f'
+        '5c92e308451a30f0d5e46a742766f5893b8d4e95fdcf72ef1bd71fa98bab1866e72a76943e8d9a570c225388dda61bd9aad6ad5f69a470289f8861ed0d3f5bc4'
+        '859806770bed41dca2c48e7ac01f0fe31b9c4811e76eab173a9cac254a8cdfda0c85ae4a01dd7238fa0018d06721bf3bda5d74348e5c296a19ec534c1b8763c9'
+        '9e51e3442da85211165afce6c6eef3a89e5ce8d2b026d373a19c533b3ad99efdb7cc60668580536c2e52e8dc58c1a96cd8d2733ffa6f1b438db5df8d495042b6'
+        'd5fcda00c46e1e1ea9ed1d269d3ef549d4ad96148d7d0744acd673de802b3bf3747ceec1fa506d3e7c128cdff742410b1e69218d59ef20a5f246755c1bd02694'
+        '5386c29c21196836df997d22b4ecb55e694adfa231f94385c2e767b425bd1d06f38930bb3d26f48f35fac82e43c3edb654b180366eb4a136c00b7153fa4897e6'
         '64890509cc7dd28bb76f6df0f51bdbb522da475a26f4b200edd793e1604e821eb89e1d7b52adb82542dbd9ef4cc78c6dc0156c3d1d704c11c28991dac20d0b95')
+b2sums_aarch64=('e7a799ed47c2fd4e5fb8af8a12511ac720765cc56fffd43817b203f953d8d5e7bee89d87e995f4fab9fbaab426cb796497bdb049b1006abd6cb5ac5640a5ad9c')
+b2sums_loong64=('836768f9f8139a2725746d282bdd66034ba42757f093e602485eeafd614d2ff5ecc5f8691c56ebc9ff6b9b2e125c6e351d56d59cb322e785214e2d0ae37ce584')
+b2sums_riscv64=('9680f59ebac22c2918d276b6eed6edace14699dcb1c0fc53149ae87653ffa9409b58c6dbb3713b9faf5ea8e2de1ead562446b955fac8a89b6b89706e30d49931')
+b2sums_x86_64=('77d719756f62ea48f56c9f3d26856ff4cc6d8e3f237d290816ee63ac9cd5d7f5d20ec93bf28711fbce276165f9d6d3fff6629f2fed2d35cf08f9120810eb2283')
+b2sums_powerpc64le=('c1b75493b2c01c34294bfef98f07c2830c4427f185e29a902576c98a87555f06ea8af27961c929a584a66c3f849f7498dffd3c0e1d6062aa30afca2169aeebb2')
+b2sums_powerpc64=('6089d77e0ed51eeea62791c671d9f0572abb93d5b53a76e788773791208256c9309ef84a67dd522b43089340f6ca39f73a1705a139004f34d920211fd21db993')
+b2sums_powerpc=('9fef6faf9fc92d920823462aae00e4b022a67a1d88515f4172699557909c7350525411f1bdb360e08d2d62292cbc1cab8ea538c4bbac98377f2a5e4443f6b211')
 validpgpkeys=(
   108F66205EAEB0AAA8DD5E1C85AB96E6FA1BE5FE  # Rust Language (Tag and Release Signing Key) <rust-key@rust-lang.org>
 )
@@ -107,141 +177,14 @@ prepare() {
     patch -Np1 < "../$src"
   done
 
-  sed -i 's/\("files":{[^,]*\),[^}]*}/\1}/' vendor/*/.cargo-checksum.json
+  rm -rf src/llvm-project
+  ln -sr "$srcdir/llvm-project-$_llvmver.src" src/llvm-project
 
-  _rust_target="\"${CHOST}\""
-
-  _lto="fat"
-  case "${CARCH}" in
-    powerpc) 
-      _lto="off"
-    ;;
-  esac
-
-  cat >bootstrap.toml <<END
-# see src/bootstrap/defaults/
-profile = "dist"
-
-[llvm]
-download-ci-llvm = false
-link-shared = true
-
-[build]
-target = [
-  ${_rust_target},
-  "wasm32-unknown-unknown",
-  "wasm32-wasip1",
-  "wasm32-wasip1-threads",
-  "wasm32-wasip2",
-  "wasm32v1-none"
-]
-cargo = "/usr/bin/cargo"
-description = "Arch POWER $pkgbase $epoch:$pkgver-$pkgrel"
-rustc = "/usr/bin/rustc"
-rustfmt = "/usr/bin/rustfmt"
-locked-deps = true
-vendor = true
-tools = [
-  "cargo",
-  "clippy",
-  "rustdoc",
-  "rustfmt",
-  "rust-analyzer-proc-macro-srv",
-  "analysis",
-  "src",
-]
-sanitizers = true
-profiler = true
-
-# Generating docs fails with the wasm32-* targets
-docs = false
-
-[install]
-prefix = "/usr"
-
-[rust]
-codegen-units = 1
-codegen-units-std = 1
-debuginfo-level = 0
-debuginfo-level-std = 0
-incremental = true 
-channel = "stable"
-rpath = false
-frame-pointers = true
-lld = false
-#use-lld = "external"
-llvm-bitcode-linker = false
-deny-warnings = false
-backtrace-on-ice = true
-jemalloc = false
-remap-debuginfo = false
-lto = "${_lto}"
-
-[dist]
-compression-formats = ["gz"]
-compression-profile = "fast"
-
-[target.${_rust_target}]
-cc = "/usr/bin/${CHOST}-gcc"
-cxx = "/usr/bin/${CHOST}-g++"
-ar = "/usr/bin/${CHOST}-gcc-ar"
-ranlib = "/usr/bin/${CHOST}-gcc-ranlib"
-llvm-config = "/usr/bin/llvm-config"
-linker = "${CHOST}-gcc"
-
-[target.wasm32-unknown-unknown]
-cc = "/usr/bin/clang"
-cxx = "/usr/bin/clang++"
-ar = "/usr/bin/llvm-ar"
-ranlib = "/usr/bin/llvm-ranlib"
-linker = "/usr/bin/wasm-ld"
-default-linker = "wasm-ld"
-sanitizers = false
-profiler = false
-
-[target.wasm32v1-none]
-cc = "/usr/bin/clang"
-cxx = "/usr/bin/clang++"
-ar = "/usr/bin/llvm-ar"
-ranlib = "/usr/bin/llvm-ranlib"
-linker = "/usr/bin/wasm-ld"
-default-linker = "wasm-ld"
-sanitizers = false
-profiler = false
-
-[target.wasm32-wasip1]
-cc = "/usr/bin/clang"
-cxx = "/usr/bin/clang++"
-ar = "/usr/bin/llvm-ar"
-ranlib = "/usr/bin/llvm-ranlib"
-linker = "/usr/bin/wasm-ld"
-default-linker = "wasm-ld"
-sanitizers = false
-profiler = false
-wasi-root = "/usr/share/wasi-sysroot"
-
-[target.wasm32-wasip1-threads]
-cc = "/usr/bin/clang"
-cxx = "/usr/bin/clang++"
-ar = "/usr/bin/llvm-ar"
-ranlib = "/usr/bin/llvm-ranlib"
-linker = "/usr/bin/wasm-ld"
-default-linker = "wasm-ld"
-sanitizers = false
-profiler = false
-wasi-root = "/usr/share/wasi-sysroot"
-
-[target.wasm32-wasip2]
-cc = "/usr/bin/clang"
-cxx = "/usr/bin/clang++"
-ar = "/usr/bin/llvm-ar"
-ranlib = "/usr/bin/llvm-ranlib"
-linker = "/usr/bin/wasm-ld"
-default-linker = "wasm-ld"
-sanitizers = false
-profiler = false
-wasi-root = "/usr/share/wasi-sysroot"
-END
+  local clangdir
+  clangdir="$(clang -print-resource-dir)"
+  sed -e "s|%description%|Arch POWER $pkgbase $epoch:$pkgver-$pkgrel|g" \
+      -e "s|%clangdir%|$clangdir|g" \
+      "$srcdir/bootstrap.${CARCH}.toml" > bootstrap.toml
 }
 
 _pick() {
@@ -255,26 +198,72 @@ _pick() {
 }
 
 build() {
-  #rustup toolchain update --profile default 1.96.1
-  #rustup default 1.96.1
-
-  case "${CARCH}" in
-    powerpc)
-      # fails to link with -O3 due to 32bit related relocation problems
-      export RUSTFLAGS="-C opt-level=1"
-    ;;
-  esac
-
   cd rustc-$pkgver-src
 
+  export LIBGIT2_NO_VENDOR=1
+  export LIBSSH2_SYS_USE_PKG_CONFIG=1
+  export LIBSQLITE3_SYS_USE_PKG_CONFIG=1
   export RUST_BACKTRACE=1
   unset CFLAGS CXXFLAGS LDFLAGS
 
-  DESTDIR="$srcdir/dest-rust" python ./x.py install -j "$(nproc)"
+  local xpy_options=(
+    -j "$(nproc)"
+  )
+
+  local host_tuple do_pgo=0
+  case $CARCH in
+    aarch64|x86_64) host_tuple=$CARCH-unknown-linux-gnu; do_pgo=1 ;;
+    loong64) host_tuple=loongarch64-unknown-linux-gnu ;;
+    powerpc*) host_tuple=${CHOST} ;;
+    riscv64) host_tuple=riscv64gc-unknown-linux-gnu ;;
+    *) host_tuple=$CARCH-unknown-linux-gnu ;;
+  esac
+
+  if (( do_pgo )); then
+    local profraw="$PWD/build/profiles"
+    mkdir -p "$profraw"
+
+    cp bootstrap.toml bootstrap.toml.nopgo
+    cat >bootstrap.toml bootstrap.toml.nopgo - <<END
+[pgo]
+rustc.generate = "$profraw"
+END
+
+    echo "Building instrumented compiler..."
+    python ./x.py build sysroot "${xpy_options[@]}"
+
+    # Building cargo is our workload for profiling
+    echo "Profiling instrumented compiler..."
+    local stage2="$PWD/build/$host_tuple/stage2"
+    LLVM_PROFILE_FILE="$profraw/default_%m_%p.profraw" \
+      LD_LIBRARY_PATH="$stage2/lib" RUSTC="$stage2/bin/rustc" \
+      cargo build --manifest-path=src/tools/cargo/Cargo.toml
+
+    # Merge the profile data
+    local profdata="$PWD/build/rustc.profdata"
+    llvm-profdata merge -o "$profdata" "$profraw"
+
+    stat -c "Profile data found (%s bytes)" "$profdata"
+    test -s "$profdata"
+
+    # Clean up profraw and instrumented stage2 artifacts
+    echo "Removing instrumented compiler..."
+    rm -r "$profraw" "$stage2"*/
+
+    cat >bootstrap.toml bootstrap.toml.nopgo - <<END
+[pgo]
+rustc.use = "$profdata"
+END
+    rm bootstrap.toml.nopgo
+  fi
+
+  echo "Building optimized compiler..."
+  DESTDIR="$srcdir/dest-rust" python ./x.py install "${xpy_options[@]}"
 
   cd ../dest-rust
 
   # delete unnecessary files, e.g. files only used for the uninstall script
+  rm -v etc/target-spec-json-schema.json
   rm -v usr/lib/rustlib/{components,install.log,rust-installer-version,uninstall.sh}
   rm -v usr/lib/rustlib/manifest-*
 
@@ -282,7 +271,7 @@ build() {
   local ldir="usr/share/licenses/rust" f d
   mkdir -p "$ldir"
   for f in usr/share/doc/*/{COPYRIGHT,LICENSE}*; do
-    d="$(dirname "$f")"
+    d="${f%/*}"
     case $f in
       */LICENSE-APACHE) rm -v "$f" ;;
       *) mv -v "$f" "$ldir/${f##*/}.${d##*/}" ;;
@@ -290,11 +279,67 @@ build() {
     rmdir -p --ignore-fail-on-non-empty "$d"
   done
 
-  _pick dest-src  usr/lib/rustlib/src
+  # Symlink the "self-contained" linker to our system lld
+  mkdir -pv usr/lib/rustlib/$host_tuple/bin/gcc-ld
+  ln -srvf  usr/bin/lld          usr/lib/rustlib/$host_tuple/bin/rust-lld
+  ln -srvf  usr/bin/llvm-objcopy usr/lib/rustlib/$host_tuple/bin/rust-objcopy
+  ln -srvft usr/lib/rustlib/$host_tuple/bin/gcc-ld usr/bin/{ld.lld,ld64.lld,lld-link,wasm-ld}
+
+  for f in usr/lib/rustlib/$host_tuple/lib/*.so; do
+    if [[ -e usr/lib/${f##*/} || -e ${f%.so}.rlib ]]; then
+      # replace library copies with symlinks
+      ln -srvft usr/lib "$f"
+    else
+      # move unpaired libraries to rustc-dev
+      _pick dest-dev "$f"
+    fi
+  done
+  for f in usr/lib/rustlib/$host_tuple/lib/*.rlib; do
+    if [[ ! -e ${f%.rlib}.rmeta ]]; then
+      _pick dest-dev "$f"
+    fi
+  done
+  for f in usr/lib/rustlib/$host_tuple/lib/*.rmeta; do
+    if [[ ! -e ${f%.rmeta}.rlib ]]; then
+      _pick dest-dev "$f"
+    fi
+  done
+
+  case "${CARCH}" in
+    aarch64|loon64|riscv64|x86_64)
+      _pick dest-musl usr/lib/rustlib/${host_tuple%-gnu}-musl
+    ;;
+  esac
   _pick dest-wasm usr/lib/rustlib/wasm32{,v1}-*
+  _pick dest-src  usr/lib/rustlib/{src,rustc-src}
+
+  case $CARCH in
+    x86_64)
+      _pick dest-i686 usr/lib/rustlib/i686-unknown-linux-gnu
+      _pick dest-aarch64-gnu usr/lib/rustlib/aarch64-unknown-linux-gnu
+      _pick dest-aarch64-musl usr/lib/rustlib/aarch64-unknown-linux-musl
+      ;;
+    loong64|riscv64)
+      _pick dest-aarch64-gnu usr/lib/rustlib/aarch64-unknown-linux-gnu
+      _pick dest-aarch64-musl usr/lib/rustlib/aarch64-unknown-linux-musl
+      ;;
+  esac
+}
+
+_install_licenses() {
+  install -Dt "$pkgdir/usr/share/licenses/$pkgname" -m644 \
+    rustc-$pkgver-src/{COPYRIGHT,LICENSE-MIT}
 }
 
 package_rust() {
+  depends+=(
+    libcurl.so
+    libgcc_s.so
+    libgit2.so
+    libsqlite3.so
+    libssh2.so
+    libssl.so
+  )
   optdepends=(
     'gdb: rust-gdb script'
     'lldb: rust-lldb script'
@@ -318,18 +363,12 @@ package_rust() {
   cp -a dest-rust/* "$pkgdir"
 }
 
-package_rust-wasm() {
-  pkgdesc="WebAssembly targets for Rust"
-  depends=(
-    lld
-    rust
-    wasm-component-ld
-  )
+package_rust-musl() {
+  pkgdesc="Musl target for Rust"
+  depends=(rust)
 
-  cp -a dest-wasm/* "$pkgdir"
-
-  install -Dt "$pkgdir/usr/share/licenses/$pkgname" -m644 \
-    rustc-$pkgver-src/{COPYRIGHT,LICENSE-MIT}
+  cp -a dest-musl/* "$pkgdir"
+  _install_licenses
 }
 
 package_rust-src() {
@@ -337,9 +376,86 @@ package_rust-src() {
   depends=(rust)
 
   cp -a dest-src/* "$pkgdir"
-
-  install -Dt "$pkgdir/usr/share/licenses/$pkgname" -m644 \
-    rustc-$pkgver-src/{COPYRIGHT,LICENSE-MIT}
+  _install_licenses
 }
 
-# vim:set ts=2 sw=2 et:
+package_rust-wasm() {
+  pkgdesc="WebAssembly targets for Rust"
+  depends=(
+    rust
+    wasm-component-ld
+  )
+
+  cp -a dest-wasm/* "$pkgdir"
+  _install_licenses
+}
+
+package_rustc-dev() {
+  pkgdesc="Compiler libraries for Rust"
+  depends=(
+    glibc
+    libgcc
+    rust
+  )
+
+  cp -a dest-dev/* "$pkgdir"
+  _install_licenses
+
+  cd "$pkgdir"
+  ln -srvft usr/lib usr/lib/rustlib/*/lib/*.so
+}
+
+package_lib32-rust-libs() {
+  pkgdesc="32-bit target and libraries for Rust"
+  arch=(x86_64)
+  depends=(
+    lib32-gcc-libs
+    lib32-glibc
+    rust
+  )
+  provides=(lib32-rust)
+  conflicts=(lib32-rust)
+  replaces=(lib32-rust)
+
+  cp -a dest-i686/* "$pkgdir"
+  _install_licenses
+
+  cd "$pkgdir"
+  mkdir -pv usr/lib32
+  ln -srvft usr/lib32 usr/lib/rustlib/i686-unknown-linux-gnu/lib/*.so
+}
+
+package_rust-aarch64-gnu() {
+  pkgdesc="AArch64 GNU target for Rust"
+  arch=(
+    loong64
+    riscv64
+    x86_64
+  )
+  depends=(
+    aarch64-linux-gnu-gcc
+    aarch64-linux-gnu-glibc
+    rust
+  )
+
+  cp -a dest-aarch64-gnu/* "$pkgdir"
+  _install_licenses
+}
+
+package_rust-aarch64-musl() {
+  pkgdesc="AArch64 Musl target for Rust"
+  arch=(
+    loong64
+    riscv64
+    x86_64
+  )
+  depends=(
+    aarch64-linux-gnu-gcc
+    rust
+  )
+
+  cp -a dest-aarch64-musl/* "$pkgdir"
+  _install_licenses
+}
+
+# vim:set sw=2 sts=-1 et:
