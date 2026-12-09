@@ -1,14 +1,11 @@
 # POWER Maintainer: Alexander Baldeck <alex.bldck@gmail.com>
 # Maintainer: Daniel M. Capella <polyzen@archlinux.org>
 # Maintainer: Orhun Parmaksız <orhun@archlinux.org>
+# Maintainer: DeepChirp <deepchirp@archlinux.org>
 # Contributor: Sergey A. <murlakatamenka@disroot.org>
 
-# LTO passes may not produce any output for quite some time
-# especially on slower systems
-apb_output_timeout=7200
-
 pkgname=rust-analyzer
-_pkgver=2026-09-07
+_pkgver=2026-12-07
 pkgver=${_pkgver//-/}
 pkgrel=1
 pkgdesc='Rust compiler front-end for IDEs'
@@ -16,25 +13,20 @@ arch=(x86_64 powerpc64le powerpc64 powerpc espresso)
 url=https://rust-analyzer.github.io/
 license=('MIT OR Apache-2.0')
 depends=(
+  jemalloc
   libgcc
   rust-src
 )
 makedepends=(git)
 source=("git+https://github.com/rust-lang/$pkgname.git#tag=$_pkgver")
-b2sums=('42c5362e0ff735a6ad72cc5b2aab4143f2fc752e0ad49c114ff66f07823b59a8fb3aaa9cdf1422335563a76813c9a0e09344c152af54fd016a401e38ea6c92e5')
+b2sums=('2a9fec816ef551f8306846b4446cdf9d793736ec0d8407f5e9bafbdcbd8e143ff6d5870b5b135f355db6f6713c5ba92e87c3f51e39b4a3a9fa26faafa7f18d36')
 
 prepare() {
   cd $pkgname
-  cargo fetch --locked --target "$(rustc --print host-tuple)"
+  cargo fetch --locked --target host-tuple
 }
 
 build() {
-  # Use LTO
-  export CARGO_PROFILE_RELEASE_LTO=true CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
-
-  # Use debug
-  export CARGO_PROFILE_RELEASE_DEBUG=2
-
   case "${CARCH}" in
     powerpc)
       # fails to link otherwise due to 32bit limitations
@@ -42,11 +34,21 @@ build() {
       export CARGO_PROFILE_RELEASE_LTO=false
       export CARGO_PROFILE_RELEASE_DEBUG=0
     ;;
+    *)
+      # Use LTO
+      export CARGO_PROFILE_RELEASE_LTO=true CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+      # Use debug
+      export CARGO_PROFILE_RELEASE_DEBUG=2
+    ;;
   esac
 
+  export JEMALLOC_OVERRIDE=/usr/lib/libjemalloc.so
+  export CARGO_FEATURE_UNPREFIXED_MALLOC_ON_SUPPORTED_PLATFORMS=1
 
   cd $pkgname
-  CFG_RELEASE=1 cargo build --release --locked --offline
+  # Enable jemalloc to match upstream Linux glibc releases:
+  # https://github.com/rust-lang/rust-analyzer/pull/21392
+  CFG_RELEASE=1 cargo build --frozen --release --features jemalloc
 }
 
 package() {
