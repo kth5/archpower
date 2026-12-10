@@ -17,10 +17,10 @@ pkgname=(
   openjdk-src
 )
 # on a majorver change, don't forget to update the misc files that come along this PKGBUILD
-_majorver=26
+_majorver=27
 _minorver=0
-_securityver=2.1
-_updatever=1
+_securityver=1.1
+_updatever=4
 pkgver=${_majorver}.${_minorver}.${_securityver}.u${_updatever}
 # pkgver=${_majorver}.u${_updatever}
 pkgrel=1
@@ -62,7 +62,6 @@ makedepends_x86_64=(
 optdepends=(
   'gvfs: open links e.g. hyperlinks'
 )             
-options=(!lto)
 source=(
   https://github.com/openjdk/jdk${_majorver}u/archive/${_git_tag}.tar.gz
   freedesktop-java.desktop
@@ -70,17 +69,19 @@ source=(
   freedesktop-jshell.desktop
   ppc64-not-power8-and-elfv2.patch
 )
-sha256sums=('334810683c6beafe00e4945d95b398f0d93ae09fe483c7b30f0c3f9d32403416'
-            'b800c73efde1b5655fff8d6926c6390e306b375ea72a3066a946011faa05de5a'
-            'a308c7b85339a03718583ceb8b37140fb23c754c30e50f60cee19d7b04c747ba'
-            'cd83d0a053954ea46a37b057e73668d5933deac873630aeaca06dc072c532413'
+sha256sums=('93eb9316f5c932929cb91dd6781d5537e972661ac4b9f8037de35bef4e1181bc'
+            'b86c1585ecd1ad90f70088a42ff95e9b7a2089d78db1f41233058f57d2ed0d62'
+            '13e1223e633440f185720371282e58befc289faa156d4a7233f8c19102311ef5'
+            '5673ab7e4d30678d71e513331c6cb03c1972210ba098f25e507974d4cb7ec4e4'
             '6423a9aca1f89bcbd9388abe03be89e9550d74b01e633cea43a91108e32d54a3')
+
+options=(!lto)
 
 case "${CARCH}" in
   x86_64) _JARCH='x86_64';;
   i686)   _JARCH='x86';;
   riscv64)_JARCH='riscv64';;
-  aarch64)_JARCH='aarch64';;
+  aarch64) _JARCH='aarch64';;
   powerpc64le) _JARCH=ppc64le; _DOC_ARCH=ppc64le; _JVM_TYPE=server ;;
   powerpc64) _JARCH=ppc64; _DOC_ARCH=ppc; _JVM_TYPE=server ;;
   powerpc) _JARCH=ppc; _DOC_ARCH=ppc; _JVM_TYPE=zero ;;
@@ -101,16 +102,17 @@ _commondeps=(
   'java-runtime-common>=3'
   ca-certificates-utils
   freetype2
-  gcc-libs
   glibc
   harfbuzz
   lcms2
   libfreetype.so
+  libgcc
   libharfbuzz.so
   libjpeg.so
   libjpeg-turbo
   liblcms2.so
   libnet
+  libstdc++
   nss
 )
 
@@ -127,22 +129,18 @@ build() {
   export MAKEFLAGS=${MAKEFLAGS/-j${MAKEFLAG_J}/}
 
   # Avoid optimization of HotSpot to be lowered from O3 to O2
+  # local _CFLAGS="${CFLAGS//-O2/-O3} ${CPPFLAGS} -fcommon"
   local _CFLAGS="${CFLAGS//-O2/-O3} ${CPPFLAGS} -fcommon"
   local _CXXFLAGS="${CXXFLAGS//-O2/-O3} ${CPPFLAGS} -fcommon"
   local _LDFLAGS=${LDFLAGS}
-  if [[ ${CARCH} = i686 ]]; then
-    echo "Removing '-fno-plt' from CFLAGS and CXXFLAGS to prevent build fail with this architecture"
-    _CFLAGS=${CFLAGS/-fno-plt/}
-    _CXXFLAGS=${CXXFLAGS/-fno-plt/}
-  fi
 
   # TODO: Should be rechecked for the next releases
   # compiling with -fexceptions leads to:
   # /usr/bin/ld: /build/java-openjdk/src/jdk17u-jdk-17.0.3-2/build/linux-x86_64-server-release/hotspot/variant-server/libjvm/objs/zPhysicalMemory.o: in function `ZList<ZMemory>::~ZList()':
   # /build/java-openjdk/src/jdk17u-jdk-17.0.3-2/src/hotspot/share/gc/z/zList.hpp:54: undefined reference to `ZListNode<ZMemory>::~ZListNode()'
   # collect2: error: ld returned 1 exit status
-  _CFLAGS=${CFLAGS/-fexceptions/}
-  _CXXFLAGS=${CXXFLAGS/-fexceptions/}
+  _CFLAGS=${_CFLAGS/-fexceptions/}
+  _CXXFLAGS=${_CXXFLAGS/-fexceptions/}
 
   # CFLAGS, CXXFLAGS and LDFLAGS are ignored as shown by a warning
   # in the output of ./configure unless used like such:
@@ -176,7 +174,6 @@ build() {
     export PATH=${PATH/\/usr\/lib\/ccache\/bin:/}
     export CCACHE_ENABLE="--enable-ccache"
   fi
-
 
   bash configure \
     --with-version-string="${_majorver}.${_minorver}.${_securityver}" \
