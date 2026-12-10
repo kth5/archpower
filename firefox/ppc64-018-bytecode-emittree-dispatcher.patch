@@ -1,7 +1,7 @@
-From 2a2aabd5300bd1a368b2c61d5b8f3b6a1a5046fa Mon Sep 17 00:00:00 2001
+From a52997e1f9a61a8f7ca119884bd0be87d4f699e5 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Trung=20L=C3=AA?= <8@tle.id.au>
 Date: Sat, 31 Oct 2026 17:04:02 +1100
-Subject: [PATCH 18/30] Keep BytecodeEmitter::emitTree a thin dispatcher under
+Subject: [PATCH 27/30] Keep BytecodeEmitter::emitTree a thin dispatcher under
  LTO and PGO
 
 emitTree is the recursion point of the bytecode emitter and is written to
@@ -18,10 +18,10 @@ emitTry and emitLexicalScope already are for llvm.org/pr14047.
  2 files changed, 160 insertions(+), 119 deletions(-)
 
 diff --git a/js/src/frontend/BytecodeEmitter.cpp b/js/src/frontend/BytecodeEmitter.cpp
-index 18e4698285..447b94bd4a 100644
+index 8a87d9e671..823d98cbc1 100644
 --- a/js/src/frontend/BytecodeEmitter.cpp
 +++ b/js/src/frontend/BytecodeEmitter.cpp
-@@ -757,7 +757,8 @@ bool BytecodeEmitter::emitAtomOp(JSOp op, GCThingIndex atomIndex) {
+@@ -758,7 +758,8 @@ bool BytecodeEmitter::emitAtomOp(JSOp op, GCThingIndex atomIndex) {
    return emitGCIndexOp(op, atomIndex);
  }
  
@@ -31,7 +31,7 @@ index 18e4698285..447b94bd4a 100644
    MOZ_ASSERT(atom);
    GCThingIndex index;
    if (!makeAtomIndex(atom, ParserAtom::Atomize::No, &index)) {
-@@ -767,7 +768,8 @@ bool BytecodeEmitter::emitStringOp(JSOp op, TaggedParserAtomIndex atom) {
+@@ -768,7 +769,8 @@ bool BytecodeEmitter::emitStringOp(JSOp op, TaggedParserAtomIndex atom) {
    return emitStringOp(op, index);
  }
  
@@ -41,7 +41,7 @@ index 18e4698285..447b94bd4a 100644
    MOZ_ASSERT(JOF_OPTYPE(op) == JOF_STRING);
    return emitGCIndexOp(op, atomIndex);
  }
-@@ -784,7 +786,7 @@ bool BytecodeEmitter::emitInternedObjectOp(GCThingIndex index, JSOp op) {
+@@ -785,7 +787,7 @@ bool BytecodeEmitter::emitInternedObjectOp(GCThingIndex index, JSOp op) {
    return emitGCIndexOp(op, index);
  }
  
@@ -50,7 +50,7 @@ index 18e4698285..447b94bd4a 100644
    return emitGCIndexOp(JSOp::RegExp, index);
  }
  
-@@ -1556,18 +1558,19 @@ bool BytecodeEmitter::emitGetNameAtLocation(TaggedParserAtomIndex name,
+@@ -1557,18 +1559,19 @@ bool BytecodeEmitter::emitGetNameAtLocation(TaggedParserAtomIndex name,
    return true;
  }
  
@@ -73,7 +73,7 @@ index 18e4698285..447b94bd4a 100644
    // The parser ensures the private name is present on the environment chain,
    // but its location can be Dynamic or Global when emitting debugger
    // eval-in-frame code.
-@@ -1646,7 +1649,8 @@ bool BytecodeEmitter::emitTDZCheckIfNeeded(TaggedParserAtomIndex name,
+@@ -1647,7 +1650,8 @@ bool BytecodeEmitter::emitTDZCheckIfNeeded(TaggedParserAtomIndex name,
    return innermostTDZCheckCache->noteTDZCheck(this, name, DontCheckTDZ);
  }
  
@@ -83,7 +83,7 @@ index 18e4698285..447b94bd4a 100644
    MOZ_ASSERT(!prop->isSuper());
  
    ParseNode* expr = &prop->expression();
-@@ -1698,7 +1702,7 @@ bool BytecodeEmitter::emitPropLHS(NonOptionalPropertyAccessBase* prop) {
+@@ -1699,7 +1703,7 @@ bool BytecodeEmitter::emitPropLHS(NonOptionalPropertyAccessBase* prop) {
    return true;
  }
  
@@ -92,7 +92,7 @@ index 18e4698285..447b94bd4a 100644
    if (sc->isFunctionBox() &&
        sc->asFunctionBox()->isEligibleForArgumentsLength() &&
        !sc->asFunctionBox()->needsArgsObj()) {
-@@ -1777,8 +1781,8 @@ bool BytecodeEmitter::emitNameIncDec(UnaryNode* incDec, ValueUsage valueUsage) {
+@@ -1778,8 +1782,8 @@ bool BytecodeEmitter::emitNameIncDec(UnaryNode* incDec, ValueUsage valueUsage) {
    return true;
  }
  
@@ -103,7 +103,7 @@ index 18e4698285..447b94bd4a 100644
    ParseNode* exprOrSuper = &elem->expression();
    ParseNode* key = &elem->key();
  
-@@ -1933,7 +1937,7 @@ bool BytecodeEmitter::emitDouble(double d) {
+@@ -1934,7 +1938,7 @@ bool BytecodeEmitter::emitDouble(double d) {
    return true;
  }
  
@@ -112,7 +112,7 @@ index 18e4698285..447b94bd4a 100644
    int32_t ival;
    if (NumberIsInt32(dval, &ival)) {
      if (ival == 0) {
-@@ -2272,7 +2276,7 @@ bool BytecodeEmitter::emitPushResumeKind(GeneratorResumeKind kind) {
+@@ -2273,7 +2277,7 @@ bool BytecodeEmitter::emitPushResumeKind(GeneratorResumeKind kind) {
    return emit2(JSOp::ResumeKind, uint8_t(kind));
  }
  
@@ -121,7 +121,7 @@ index 18e4698285..447b94bd4a 100644
    // ParseNodeKind::SetThis is used to update |this| after a super() call
    // in a derived class constructor.
  
-@@ -4213,7 +4217,8 @@ bool BytecodeEmitter::emitDestructuringOps(ListNode* pattern,
+@@ -4214,7 +4218,8 @@ bool BytecodeEmitter::emitDestructuringOps(ListNode* pattern,
    return emitDestructuringOpsObject(pattern, flav);
  }
  
@@ -131,7 +131,7 @@ index 18e4698285..447b94bd4a 100644
    bool pushedString = false;
  
    for (ParseNode* item : templateString->contents()) {
-@@ -4269,7 +4274,7 @@ bool BytecodeEmitter::emitTemplateString(ListNode* templateString) {
+@@ -4270,7 +4275,7 @@ bool BytecodeEmitter::emitTemplateString(ListNode* templateString) {
    return true;
  }
  
@@ -140,7 +140,7 @@ index 18e4698285..447b94bd4a 100644
    for (ParseNode* decl : declList->contents()) {
      ParseNode* pattern;
      ParseNode* initializer;
-@@ -4448,8 +4453,9 @@ static inline JSOp CompoundAssignmentParseNodeKindToJSOp(ParseNodeKind pnk) {
+@@ -4449,8 +4454,9 @@ static inline JSOp CompoundAssignmentParseNodeKindToJSOp(ParseNodeKind pnk) {
    }
  }
  
@@ -152,7 +152,7 @@ index 18e4698285..447b94bd4a 100644
    JSOp compoundOp = CompoundAssignmentParseNodeKindToJSOp(kind);
    bool isCompound = compoundOp != JSOp::Nop;
    bool isInit = kind == ParseNodeKind::InitExpr;
-@@ -4766,7 +4772,8 @@ bool BytecodeEmitter::emitAssignmentOrInit(ParseNodeKind kind, ParseNode* lhs,
+@@ -4767,7 +4773,8 @@ bool BytecodeEmitter::emitAssignmentOrInit(ParseNodeKind kind, ParseNode* lhs,
    return true;
  }
  
@@ -162,7 +162,7 @@ index 18e4698285..447b94bd4a 100644
    TDZCheckCache tdzCache(this);
  
    JSOp op;
-@@ -5046,7 +5053,8 @@ bool BytecodeEmitter::emitCallSiteObjectArray(ObjLiteralWriter& writer,
+@@ -5047,7 +5054,8 @@ bool BytecodeEmitter::emitCallSiteObjectArray(ObjLiteralWriter& writer,
    return true;
  }
  
@@ -172,7 +172,7 @@ index 18e4698285..447b94bd4a 100644
    constexpr JSOp op = JSOp::CallSiteObj;
  
    // The first element of a call-site node is the raw-values list. Skip over it.
-@@ -5082,7 +5090,7 @@ bool BytecodeEmitter::emitCallSiteObject(CallSiteNode* callSiteObj) {
+@@ -5083,7 +5091,7 @@ bool BytecodeEmitter::emitCallSiteObject(CallSiteNode* callSiteObj) {
    return emitInternedObjectOp(cookedIndex, op);
  }
  
@@ -181,7 +181,7 @@ index 18e4698285..447b94bd4a 100644
    // We must be nested under a try-finally statement.
    MOZ_ASSERT(innermostNestableControl->is<TryFinallyControl>());
  
-@@ -5218,7 +5226,7 @@ MOZ_NEVER_INLINE bool BytecodeEmitter::emitTry(TryNode* tryNode) {
+@@ -5219,7 +5227,7 @@ MOZ_NEVER_INLINE bool BytecodeEmitter::emitTry(TryNode* tryNode) {
    return true;
  }
  
@@ -190,7 +190,7 @@ index 18e4698285..447b94bd4a 100644
    IfEmitter ifThenElse(this);
  
    if (!ifThenElse.emitIf(Some(ifNode->kid1()->pn_pos.begin))) {
-@@ -5408,7 +5416,7 @@ MOZ_NEVER_INLINE bool BytecodeEmitter::emitLexicalScope(
+@@ -5409,7 +5417,7 @@ MOZ_NEVER_INLINE bool BytecodeEmitter::emitLexicalScope(
    return true;
  }
  
@@ -199,7 +199,7 @@ index 18e4698285..447b94bd4a 100644
    // Ensure that the column of the 'with' is set properly.
    if (!updateSourceCoordNotes(withNode->left()->pn_pos.begin)) {
      return false;
-@@ -5497,7 +5505,7 @@ bool BytecodeEmitter::emitCopyDataProperties(CopyOption option) {
+@@ -5498,7 +5506,7 @@ bool BytecodeEmitter::emitCopyDataProperties(CopyOption option) {
    return true;
  }
  
@@ -208,7 +208,7 @@ index 18e4698285..447b94bd4a 100644
    GCThingIndex index;
    if (!perScriptData().gcThingList().append(bigint, &index)) {
      return false;
-@@ -6248,8 +6256,8 @@ bool BytecodeEmitter::emitCStyleFor(
+@@ -6249,8 +6257,8 @@ bool BytecodeEmitter::emitCStyleFor(
    return true;
  }
  
@@ -219,7 +219,7 @@ index 18e4698285..447b94bd4a 100644
    if (forNode->head()->isKind(ParseNodeKind::ForHead)) {
      return emitCStyleFor(forNode, headLexicalEmitterScope);
    }
-@@ -6331,7 +6339,7 @@ MOZ_NEVER_INLINE bool BytecodeEmitter::emitFunction(
+@@ -6332,7 +6340,7 @@ MOZ_NEVER_INLINE bool BytecodeEmitter::emitFunction(
    return true;
  }
  
@@ -228,7 +228,7 @@ index 18e4698285..447b94bd4a 100644
    ParseNode* bodyNode = doNode->left();
  
    DoWhileEmitter doWhile(this);
-@@ -6365,7 +6373,7 @@ bool BytecodeEmitter::emitDo(BinaryNode* doNode) {
+@@ -6366,7 +6374,7 @@ bool BytecodeEmitter::emitDo(BinaryNode* doNode) {
    return true;
  }
  
@@ -237,7 +237,7 @@ index 18e4698285..447b94bd4a 100644
    ParseNode* bodyNode = whileNode->right();
  
    WhileEmitter wh(this);
-@@ -6400,7 +6408,7 @@ bool BytecodeEmitter::emitWhile(BinaryNode* whileNode) {
+@@ -6401,7 +6409,7 @@ bool BytecodeEmitter::emitWhile(BinaryNode* whileNode) {
    return true;
  }
  
@@ -246,7 +246,7 @@ index 18e4698285..447b94bd4a 100644
    BreakableControl* target;
    if (label) {
      // Any statement with the matching label may be the break target.
-@@ -6418,7 +6426,8 @@ bool BytecodeEmitter::emitBreak(TaggedParserAtomIndex label) {
+@@ -6419,7 +6427,8 @@ bool BytecodeEmitter::emitBreak(TaggedParserAtomIndex label) {
    return emitGoto(target, GotoKind::Break);
  }
  
@@ -256,7 +256,7 @@ index 18e4698285..447b94bd4a 100644
    LoopControl* target = nullptr;
    if (label) {
      // Find the loop statement enclosed by the matching label.
-@@ -6458,14 +6467,15 @@ bool BytecodeEmitter::emitGetFunctionThis(NameNode* thisName) {
+@@ -6459,14 +6468,15 @@ bool BytecodeEmitter::emitGetFunctionThis(NameNode* thisName) {
    return true;
  }
  
@@ -274,7 +274,7 @@ index 18e4698285..447b94bd4a 100644
    if (ParseNode* kid = pn->kid()) {
      NameNode* thisName = &kid->as<NameNode>();
      return emitGetFunctionThis(thisName);
-@@ -6505,7 +6515,7 @@ bool BytecodeEmitter::emitCheckDerivedClassConstructorReturn() {
+@@ -6506,7 +6516,7 @@ bool BytecodeEmitter::emitCheckDerivedClassConstructorReturn() {
    return true;
  }
  
@@ -283,7 +283,7 @@ index 18e4698285..447b94bd4a 100644
    MOZ_ASSERT(sc->allowNewTarget());
  
    if (!emitGetName(TaggedParserAtomIndex::WellKnown::dot_newTarget_())) {
-@@ -6515,14 +6525,14 @@ bool BytecodeEmitter::emitNewTarget() {
+@@ -6516,14 +6526,14 @@ bool BytecodeEmitter::emitNewTarget() {
    return true;
  }
  
@@ -300,7 +300,7 @@ index 18e4698285..447b94bd4a 100644
    MOZ_ASSERT(pn->callOp() == JSOp::SuperCall ||
               pn->callOp() == JSOp::SpreadSuperCall);
  
-@@ -6531,7 +6541,7 @@ bool BytecodeEmitter::emitNewTarget(CallNode* pn) {
+@@ -6532,7 +6542,7 @@ bool BytecodeEmitter::emitNewTarget(CallNode* pn) {
    return emitNewTarget();
  }
  
@@ -309,7 +309,7 @@ index 18e4698285..447b94bd4a 100644
    if (!updateSourceCoordNotes(returnNode->pn_pos.begin)) {
      return false;
    }
-@@ -6749,7 +6759,7 @@ bool BytecodeEmitter::emitGetDotGeneratorInScope(EmitterScope& currentScope) {
+@@ -6750,7 +6760,7 @@ bool BytecodeEmitter::emitGetDotGeneratorInScope(EmitterScope& currentScope) {
        TaggedParserAtomIndex::WellKnown::dot_generator_(), loc);
  }
  
@@ -318,7 +318,7 @@ index 18e4698285..447b94bd4a 100644
    if (!emitTree(yieldNode->kid())) {
      return false;
    }
-@@ -6770,7 +6780,7 @@ bool BytecodeEmitter::emitInitialYield(UnaryNode* yieldNode) {
+@@ -6771,7 +6781,7 @@ bool BytecodeEmitter::emitInitialYield(UnaryNode* yieldNode) {
    return true;
  }
  
@@ -327,7 +327,7 @@ index 18e4698285..447b94bd4a 100644
    MOZ_ASSERT(sc->isFunctionBox());
    MOZ_ASSERT(sc->asFunctionBox()->isGenerator());
    MOZ_ASSERT(yieldNode->isKind(ParseNodeKind::YieldExpr));
-@@ -6900,7 +6910,7 @@ bool BytecodeEmitter::emitAwaitInScope(EmitterScope& currentScope) {
+@@ -6901,7 +6911,7 @@ bool BytecodeEmitter::emitAwaitInScope(EmitterScope& currentScope) {
  // ES2019 draft rev 49b781ec80117b60f73327ef3054703a3111e40c
  // 14.4.14 Runtime Semantics: Evaluation
  // YieldExpression : yield* AssignmentExpression
@@ -336,7 +336,7 @@ index 18e4698285..447b94bd4a 100644
    MOZ_ASSERT(getSelfHostedIterFor(iter) == SelfHostedIter::Deny,
               "yield* is prohibited in self-hosted code because it can run "
               "user-modifiable iteration code");
-@@ -7363,7 +7373,7 @@ bool BytecodeEmitter::emitYieldStar(ParseNode* iter) {
+@@ -7364,7 +7374,7 @@ bool BytecodeEmitter::emitYieldStar(ParseNode* iter) {
    return true;
  }
  
@@ -345,7 +345,7 @@ index 18e4698285..447b94bd4a 100644
    for (ParseNode* stmt : stmtList->contents()) {
      if (!emitTree(stmt)) {
        return false;
-@@ -7372,7 +7382,8 @@ bool BytecodeEmitter::emitStatementList(ListNode* stmtList) {
+@@ -7373,7 +7383,8 @@ bool BytecodeEmitter::emitStatementList(ListNode* stmtList) {
    return true;
  }
  
@@ -355,7 +355,7 @@ index 18e4698285..447b94bd4a 100644
    MOZ_ASSERT(exprStmt->isKind(ParseNodeKind::ExpressionStmt));
  
    /*
-@@ -7431,7 +7442,7 @@ bool BytecodeEmitter::emitExpressionStatement(UnaryNode* exprStmt) {
+@@ -7432,7 +7443,7 @@ bool BytecodeEmitter::emitExpressionStatement(UnaryNode* exprStmt) {
    return true;
  }
  
@@ -364,7 +364,7 @@ index 18e4698285..447b94bd4a 100644
    MOZ_ASSERT(deleteNode->isKind(ParseNodeKind::DeleteNameExpr));
  
    NameNode* nameExpr = &deleteNode->kid()->as<NameNode>();
-@@ -7440,7 +7451,8 @@ bool BytecodeEmitter::emitDeleteName(UnaryNode* deleteNode) {
+@@ -7441,7 +7452,8 @@ bool BytecodeEmitter::emitDeleteName(UnaryNode* deleteNode) {
    return emitAtomOp(JSOp::DelName, nameExpr->atom());
  }
  
@@ -374,7 +374,7 @@ index 18e4698285..447b94bd4a 100644
    MOZ_ASSERT(deleteNode->isKind(ParseNodeKind::DeletePropExpr));
  
    NonOptionalPropertyAccessBase* propExpr =
-@@ -7479,7 +7491,8 @@ bool BytecodeEmitter::emitDeleteProperty(UnaryNode* deleteNode) {
+@@ -7480,7 +7492,8 @@ bool BytecodeEmitter::emitDeleteProperty(UnaryNode* deleteNode) {
    return true;
  }
  
@@ -384,7 +384,7 @@ index 18e4698285..447b94bd4a 100644
    MOZ_ASSERT(deleteNode->isKind(ParseNodeKind::DeleteElemExpr));
  
    auto* elemExpr = &deleteNode->kid()->as<PropertyByValue>();
-@@ -7508,7 +7521,8 @@ bool BytecodeEmitter::emitDeleteElement(UnaryNode* deleteNode) {
+@@ -7509,7 +7522,8 @@ bool BytecodeEmitter::emitDeleteElement(UnaryNode* deleteNode) {
    return true;
  }
  
@@ -394,7 +394,7 @@ index 18e4698285..447b94bd4a 100644
    MOZ_ASSERT(deleteNode->isKind(ParseNodeKind::DeleteExpr));
  
    ParseNode* expression = deleteNode->kid();
-@@ -7532,7 +7546,8 @@ bool BytecodeEmitter::emitDeleteExpression(UnaryNode* deleteNode) {
+@@ -7533,7 +7547,8 @@ bool BytecodeEmitter::emitDeleteExpression(UnaryNode* deleteNode) {
    return emit1(JSOp::True);
  }
  
@@ -404,7 +404,7 @@ index 18e4698285..447b94bd4a 100644
    MOZ_ASSERT(deleteNode->isKind(ParseNodeKind::DeleteOptionalChainExpr));
  
    OptionalEmitter oe(this, bytecodeSection().stackDepth());
-@@ -8658,7 +8673,8 @@ bool BytecodeEmitter::emitSelfHostedDisposeResources(CallNode* callNode,
+@@ -8659,7 +8674,8 @@ bool BytecodeEmitter::emitSelfHostedDisposeResources(CallNode* callNode,
    return true;
  }
  
@@ -414,7 +414,7 @@ index 18e4698285..447b94bd4a 100644
    /*
     * Emit callable invocation or operator new (constructor call) code.
     * First, emit code for the left operand to evaluate the callable or
-@@ -8864,7 +8880,7 @@ static inline JSOp BinaryOpParseNodeKindToJSOp(ParseNodeKind pnk) {
+@@ -8865,7 +8881,7 @@ static inline JSOp BinaryOpParseNodeKindToJSOp(ParseNodeKind pnk) {
    return ParseNodeKindToJSOp[size_t(pnk) - parseNodeFirst];
  }
  
@@ -423,7 +423,7 @@ index 18e4698285..447b94bd4a 100644
    // ** is the only right-associative operator.
    MOZ_ASSERT(node->isKind(ParseNodeKind::PowExpr));
  
-@@ -8988,7 +9004,7 @@ bool BytecodeEmitter::tryEmitConstantEq(ListNode* node, JSOp op,
+@@ -8989,7 +9005,7 @@ bool BytecodeEmitter::tryEmitConstantEq(ListNode* node, JSOp op,
    return true;
  }
  
@@ -432,7 +432,7 @@ index 18e4698285..447b94bd4a 100644
    JSOp op = BinaryOpParseNodeKindToJSOp(node->getKind());
    bool constantEqEmitted = false;
    if (!tryEmitConstantEq(node, op, &constantEqEmitted)) {
-@@ -9016,7 +9032,7 @@ bool BytecodeEmitter::emitLeftAssociative(ListNode* node) {
+@@ -9017,7 +9033,7 @@ bool BytecodeEmitter::emitLeftAssociative(ListNode* node) {
    return true;
  }
  
@@ -441,7 +441,7 @@ index 18e4698285..447b94bd4a 100644
    MOZ_ASSERT(node->head()->isKind(ParseNodeKind::PrivateName));
  
    NameNode& privateNameNode = node->head()->as<NameNode>();
-@@ -9216,8 +9232,8 @@ bool BytecodeEmitter::emitCalleeAndThisForOptionalChain(
+@@ -9217,8 +9233,8 @@ bool BytecodeEmitter::emitCalleeAndThisForOptionalChain(
    return true;
  }
  
@@ -452,7 +452,7 @@ index 18e4698285..447b94bd4a 100644
    ParseNode* expr = optionalChain->kid();
  
    OptionalEmitter oe(this, bytecodeSection().stackDepth());
-@@ -9361,7 +9377,8 @@ bool BytecodeEmitter::emitOptionalPrivateExpression(
+@@ -9362,7 +9378,8 @@ bool BytecodeEmitter::emitOptionalPrivateExpression(
    return true;
  }
  
@@ -462,7 +462,7 @@ index 18e4698285..447b94bd4a 100644
    MOZ_ASSERT(node->isKind(ParseNodeKind::OrExpr) ||
               node->isKind(ParseNodeKind::CoalesceExpr) ||
               node->isKind(ParseNodeKind::AndExpr));
-@@ -9421,7 +9438,8 @@ bool BytecodeEmitter::emitShortCircuit(ListNode* node, ValueUsage valueUsage) {
+@@ -9422,7 +9439,8 @@ bool BytecodeEmitter::emitShortCircuit(ListNode* node, ValueUsage valueUsage) {
    return true;
  }
  
@@ -472,7 +472,7 @@ index 18e4698285..447b94bd4a 100644
    for (ParseNode* child : node->contentsTo(node->last())) {
      if (!updateSourceCoordNotes(child->pn_pos.begin)) {
        return false;
-@@ -9482,7 +9500,7 @@ MOZ_NEVER_INLINE bool BytecodeEmitter::emitLabeledStatement(
+@@ -9483,7 +9501,7 @@ MOZ_NEVER_INLINE bool BytecodeEmitter::emitLabeledStatement(
    return true;
  }
  
@@ -481,7 +481,7 @@ index 18e4698285..447b94bd4a 100644
      ConditionalExpression& conditional, ValueUsage valueUsage) {
    CondEmitter cond(this);
    if (!cond.emitCond()) {
-@@ -11637,7 +11655,7 @@ MOZ_NEVER_INLINE bool BytecodeEmitter::emitObject(ListNode* objNode) {
+@@ -11752,7 +11770,7 @@ MOZ_NEVER_INLINE bool BytecodeEmitter::emitObject(ListNode* objNode) {
    return true;
  }
  
@@ -490,7 +490,7 @@ index 18e4698285..447b94bd4a 100644
    // Emit JSOp::Object if the array consists entirely of primitive values and we
    // are in a singleton context.
    if (checkSingletonContext() && !array->hasNonConstInitializer() &&
-@@ -11821,7 +11839,7 @@ static inline JSOp UnaryOpParseNodeKindToJSOp(ParseNodeKind pnk) {
+@@ -11936,7 +11954,7 @@ static inline JSOp UnaryOpParseNodeKindToJSOp(ParseNodeKind pnk) {
    }
  }
  
@@ -499,7 +499,7 @@ index 18e4698285..447b94bd4a 100644
    if (!updateSourceCoordNotes(unaryNode->pn_pos.begin)) {
      return false;
    }
-@@ -11835,7 +11853,8 @@ bool BytecodeEmitter::emitUnary(UnaryNode* unaryNode) {
+@@ -11950,7 +11968,8 @@ bool BytecodeEmitter::emitUnary(UnaryNode* unaryNode) {
    return emit1(op);
  }
  
@@ -509,7 +509,7 @@ index 18e4698285..447b94bd4a 100644
    MOZ_ASSERT(op == JSOp::Typeof || op == JSOp::TypeofExpr);
  
    if (!updateSourceCoordNotes(typeofNode->pn_pos.begin)) {
-@@ -11849,7 +11868,8 @@ bool BytecodeEmitter::emitTypeof(UnaryNode* typeofNode, JSOp op) {
+@@ -11964,7 +11983,8 @@ bool BytecodeEmitter::emitTypeof(UnaryNode* typeofNode, JSOp op) {
    return emit1(op);
  }
  
@@ -519,7 +519,7 @@ index 18e4698285..447b94bd4a 100644
    // Emit specialized opcode for the following if possible:
    //  * typeof val == "type"
    //  * typeof val != "type"
-@@ -12316,7 +12336,7 @@ bool BytecodeEmitter::emitNewPrivateNames(
+@@ -12431,7 +12451,7 @@ bool BytecodeEmitter::emitNewPrivateNames(
  
  // This follows ES6 14.5.14 (ClassDefinitionEvaluation) and ES6 14.5.15
  // (BindingClassDeclarationEvaluation).
@@ -528,7 +528,7 @@ index 18e4698285..447b94bd4a 100644
      ClassNode* classNode,
      ClassNameKind nameKind /* = ClassNameKind::BindingName */,
      TaggedParserAtomIndex
-@@ -12635,7 +12655,8 @@ bool BytecodeEmitter::emitClass(
+@@ -12750,7 +12770,8 @@ bool BytecodeEmitter::emitClass(
    return true;
  }
  
@@ -539,7 +539,7 @@ index 18e4698285..447b94bd4a 100644
  
    ParseNode* valueNode = exportNode->left();
 diff --git a/js/src/frontend/BytecodeEmitter.h b/js/src/frontend/BytecodeEmitter.h
-index 6e3a4d21f4..bc74bbc2dc 100644
+index 4137bc8cfc..9d49eb447e 100644
 --- a/js/src/frontend/BytecodeEmitter.h
 +++ b/js/src/frontend/BytecodeEmitter.h
 @@ -507,7 +507,9 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
@@ -608,7 +608,7 @@ index 6e3a4d21f4..bc74bbc2dc 100644
  
    [[nodiscard]] MOZ_NEVER_INLINE bool emitFunction(FunctionNode* funNode,
                                                     bool needsProto = false);
-@@ -696,12 +701,13 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
+@@ -700,12 +705,13 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
  
    [[nodiscard]] bool emitGetNameAtLocation(TaggedParserAtomIndex name,
                                             const NameLocation& loc);
@@ -626,7 +626,7 @@ index 6e3a4d21f4..bc74bbc2dc 100644
  
    [[nodiscard]] bool emitTDZCheckIfNeeded(TaggedParserAtomIndex name,
                                            const NameLocation& loc,
-@@ -709,7 +715,7 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
+@@ -713,7 +719,7 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
  
    [[nodiscard]] bool emitNameIncDec(UnaryNode* incDec, ValueUsage valueUsage);
  
@@ -635,7 +635,7 @@ index 6e3a4d21f4..bc74bbc2dc 100644
    [[nodiscard]] bool emitSingleDeclaration(ListNode* declList, NameNode* decl,
                                             ParseNode* initializer);
    [[nodiscard]] bool emitAssignmentRhs(ParseNode* rhs,
-@@ -738,10 +744,10 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
+@@ -742,10 +748,10 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
        uint32_t* firstResumeIndex);
    [[nodiscard]] bool finishResumeOffsets();
  
@@ -649,7 +649,7 @@ index 6e3a4d21f4..bc74bbc2dc 100644
    [[nodiscard]] bool emitAwaitInInnermostScope() {
      return emitAwaitInScope(*innermostEmitterScope());
    }
-@@ -750,13 +756,14 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
+@@ -754,13 +760,14 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
  
    [[nodiscard]] bool emitPushResumeKind(GeneratorResumeKind kind);
  
@@ -666,7 +666,7 @@ index 6e3a4d21f4..bc74bbc2dc 100644
  
    [[nodiscard]] bool emitComputedPropertyName(UnaryNode* computedPropName);
  
-@@ -767,8 +774,8 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
+@@ -771,8 +778,8 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
    [[nodiscard]] bool emitElemOperands(PropertyByValue* elem,
                                        EmitElemOption opts);
  
@@ -677,7 +677,7 @@ index 6e3a4d21f4..bc74bbc2dc 100644
    [[nodiscard]] bool emitElemOpBase(JSOp op);
  
    [[nodiscard]] bool emitElemIncDec(UnaryNode* incDec, ValueUsage valueUsage);
-@@ -777,9 +784,9 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
+@@ -781,9 +788,9 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
    [[nodiscard]] bool emitPrivateIncDec(UnaryNode* incDec,
                                         ValueUsage valueUsage);
  
@@ -690,7 +690,7 @@ index 6e3a4d21f4..bc74bbc2dc 100644
  
    [[nodiscard]] MOZ_NEVER_INLINE bool emitLabeledStatement(
        const LabeledStatement* labeledStmt);
-@@ -888,32 +895,40 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
+@@ -892,32 +899,40 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
    [[nodiscard]] bool emitCallSiteObjectArray(ObjLiteralWriter& writer,
                                               ListNode* cookedOrRaw,
                                               ParseNode* head, uint32_t count);
@@ -746,7 +746,7 @@ index 6e3a4d21f4..bc74bbc2dc 100644
  
    // Optional methods which emit a shortCircuit jump. They need to be called by
    // a method which emits an Optional Jump Target, see below.
-@@ -935,22 +950,26 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
+@@ -939,22 +954,26 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
                                                   OptionalEmitter& oe);
  
    // |op| must be JSOp::Typeof or JSOp::TypeofExpr.
@@ -782,7 +782,7 @@ index 6e3a4d21f4..bc74bbc2dc 100644
        ConditionalExpression& conditional, ValueUsage valueUsage);
  
    [[nodiscard]] ParseNode* getCoordNode(ParseNode* callNode,
-@@ -959,7 +978,8 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
+@@ -963,7 +982,8 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
  
    [[nodiscard]] bool emitArguments(ListNode* argsList, bool isCall,
                                     bool isSpread, CallOrNewEmitter& cone);
@@ -792,7 +792,7 @@ index 6e3a4d21f4..bc74bbc2dc 100644
    [[nodiscard]] bool emitDebugCheckSelfHosted();
    [[nodiscard]] bool emitSelfHostedCallFunction(CallNode* callNode, JSOp op);
    [[nodiscard]] bool emitSelfHostedResumeGenerator(CallNode* callNode);
-@@ -990,10 +1010,10 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
+@@ -994,10 +1014,10 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
    void assertSelfHostedUnsafeSetReservedSlot(ListNode* argsList);
  #endif
  
@@ -806,7 +806,7 @@ index 6e3a4d21f4..bc74bbc2dc 100644
        ForNode* forNode, const EmitterScope* headLexicalEmitterScope = nullptr);
    [[nodiscard]] bool emitCStyleFor(ForNode* forNode,
                                     const EmitterScope* headLexicalEmitterScope);
-@@ -1004,8 +1024,8 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
+@@ -1008,8 +1028,8 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
  
    [[nodiscard]] bool emitInitializeForInOrOfTarget(TernaryNode* forHead);
  
@@ -817,7 +817,7 @@ index 6e3a4d21f4..bc74bbc2dc 100644
  
    [[nodiscard]] bool emitFunctionFormalParameters(ParamsBodyNode* paramsBody);
    [[nodiscard]] bool emitInitializeFunctionSpecialNames();
-@@ -1032,7 +1052,7 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
+@@ -1036,7 +1056,7 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
      ComputedName
    };
  
@@ -826,7 +826,7 @@ index 6e3a4d21f4..bc74bbc2dc 100644
        ClassNode* classNode, ClassNameKind nameKind = ClassNameKind::BindingName,
        TaggedParserAtomIndex nameForAnonymousClass =
            TaggedParserAtomIndex::null());
-@@ -1045,7 +1065,7 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
+@@ -1049,7 +1069,7 @@ struct MOZ_STACK_CLASS BytecodeEmitter {
                                                 CallOrNewEmitter& cone,
                                                 OptionalEmitter& oe);
  

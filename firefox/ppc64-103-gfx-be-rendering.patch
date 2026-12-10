@@ -1,7 +1,7 @@
-From dcac41fcb3283df8efbd39a2d9f5ed74a187f6d3 Mon Sep 17 00:00:00 2001
+From 21ad966c580c79084cc8bb45347737cc38b9f5aa Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Trung=20L=C3=AA?= <8@tle.id.au>
 Date: Sun, 5 Jul 2026 22:03:59 +1000
-Subject: [PATCH 24/30] Add big-endian rendering support for Skia, image
+Subject: [PATCH 09/30] Add big-endian rendering support for Skia, image
  encoding and software WebRender
 
 Big-endian used to flip the OS_RGBA surface format synonyms to the
@@ -97,10 +97,10 @@ little-endian and is unchanged.
  16 files changed, 177 insertions(+), 131 deletions(-)
 
 diff --git a/gfx/2d/DrawTarget.cpp b/gfx/2d/DrawTarget.cpp
-index b186b00a8d..7461759094 100644
+index 14eb53a7df..67bea87b72 100644
 --- a/gfx/2d/DrawTarget.cpp
 +++ b/gfx/2d/DrawTarget.cpp
-@@ -28,17 +28,10 @@ namespace gfx {
+@@ -23,17 +23,10 @@ namespace gfx {
  /**
   * Byte offsets of channels in a native packed gfxColor or cairo image surface.
   */
@@ -123,7 +123,7 @@ index b186b00a8d..7461759094 100644
  // c = n / 255
  // c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)) * 255 + 0.5
 diff --git a/gfx/2d/FilterProcessing.h b/gfx/2d/FilterProcessing.h
-index e6fcc8ce21..f5cfcee8ec 100644
+index 2a8219e21d..73775ae171 100644
 --- a/gfx/2d/FilterProcessing.h
 +++ b/gfx/2d/FilterProcessing.h
 @@ -10,14 +10,11 @@
@@ -645,10 +645,10 @@ index ffa4017c3f..cdf95b2481 100644
      // If we're using a data surface, unmap it and draw it to the DT if there
      // are any supplied dirty rects.
 diff --git a/gfx/ycbcr/YCbCrUtils.cpp b/gfx/ycbcr/YCbCrUtils.cpp
-index a811b70d0f..d1dd25d0a5 100644
+index 9367149062..f60192264a 100644
 --- a/gfx/ycbcr/YCbCrUtils.cpp
 +++ b/gfx/ycbcr/YCbCrUtils.cpp
-@@ -321,16 +321,6 @@ nsresult ConvertYCbCrToRGB(const layers::PlanarYCbCrData& aData,
+@@ -326,16 +326,6 @@ nsresult ConvertYCbCrToRGB(const layers::PlanarYCbCrData& aData,
      return result;
    }
  
@@ -665,7 +665,7 @@ index a811b70d0f..d1dd25d0a5 100644
    return NS_OK;
  }
  
-@@ -338,7 +328,6 @@ void FillAlphaToRGBA(const uint8_t* aAlpha, const int32_t aAlphaStride,
+@@ -343,7 +333,6 @@ void FillAlphaToRGBA(const uint8_t* aAlpha, const int32_t aAlphaStride,
                       uint8_t* aBuffer, const int32_t aWidth,
                       const int32_t aHeight, const gfx::SurfaceFormat& aFormat) {
    MOZ_ASSERT(aAlphaStride >= aWidth);
@@ -673,7 +673,7 @@ index a811b70d0f..d1dd25d0a5 100644
    MOZ_ASSERT(aFormat == SurfaceFormat::B8G8R8A8 ||
               aFormat == SurfaceFormat::R8G8B8A8);
  
-@@ -346,7 +335,8 @@ void FillAlphaToRGBA(const uint8_t* aAlpha, const int32_t aAlphaStride,
+@@ -351,7 +340,8 @@ void FillAlphaToRGBA(const uint8_t* aAlpha, const int32_t aAlphaStride,
    const size_t rgbaStride = aWidth * bpp;
    const uint8_t* src = aAlpha;
    for (int32_t h = 0; h < aHeight; ++h) {
@@ -683,7 +683,7 @@ index a811b70d0f..d1dd25d0a5 100644
      for (int32_t w = 0; w < aWidth; ++w) {
        aBuffer[offset] = src[w];
        offset += bpp;
-@@ -405,15 +395,6 @@ nsresult ConvertYCbCrToRGB32(const layers::PlanarYCbCrData& aData,
+@@ -410,15 +400,6 @@ nsresult ConvertYCbCrToRGB32(const layers::PlanarYCbCrData& aData,
      }
    }
  
@@ -699,7 +699,7 @@ index a811b70d0f..d1dd25d0a5 100644
    return NS_OK;
  }
  
-@@ -428,14 +409,6 @@ nsresult ConvertI420AlphaToARGB(const uint8_t* aSrcY, const uint8_t* aSrcU,
+@@ -433,14 +414,6 @@ nsresult ConvertI420AlphaToARGB(const uint8_t* aSrcY, const uint8_t* aSrcU,
    if (NS_FAILED(result)) {
      return result;
    }

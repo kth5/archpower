@@ -1,7 +1,7 @@
-From 6de72067d5e2a5971ff7f3ea4cb51cdab89002c5 Mon Sep 17 00:00:00 2001
+From 19e7cf3d3e7658cbdb0fcfe47f58fc3a08d8c690 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Trung=20L=C3=AA?= <8@tle.id.au>
 Date: Sat, 4 Jul 2026 10:46:27 +1000
-Subject: [PATCH 23/30] Add PPC64BE JIT backend
+Subject: [PATCH 08/30] Add PPC64BE JIT backend
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -53,7 +53,7 @@ Assisted-by: Alexander Baldeck <alex.bldck@gmail.com>
  .../irregexp/RegExpNativeMacroAssembler.cpp   |  30 ++
  js/src/jit-test/lib/wasm.js                   |  53 ++
  js/src/jit-test/tests/asm.js/testBullet.js    |   2 +-
- js/src/jit-test/tests/atomics/bug1983499.js   |   3 +
+ js/src/jit-test/tests/atomics/bug1983499.js   |   4 +-
  .../basic/for-in-delete-unvisited-close.js    |  41 ++
  .../tests/bigint/bigint-clone-canon.js        |   7 +
  .../tests/ion/recover-int64tobigint.js        |   2 +-
@@ -136,7 +136,7 @@ Assisted-by: Alexander Baldeck <alex.bldck@gmail.com>
  media/libnestegg/src/nestegg.c                |   5 +-
  mfbt/Result.h                                 |  15 +-
  mfbt/Variant.h                                |   6 +-
- 106 files changed, 2413 insertions(+), 537 deletions(-)
+ 106 files changed, 2413 insertions(+), 538 deletions(-)
  create mode 100644 browser/actors/BigEndianWarningChild.sys.mjs
  create mode 100644 browser/actors/BigEndianWarningParent.sys.mjs
  create mode 100644 browser/actors/test/browser/big_endian_warning.html
@@ -408,10 +408,10 @@ index 0000000000..ba5fae0d47
 +  await SpecialPowers.popPrefEnv();
 +});
 diff --git a/browser/components/DesktopActorRegistry.sys.mjs b/browser/components/DesktopActorRegistry.sys.mjs
-index 52cfb16684..0dd7774be8 100644
+index d82a1a9413..90da24bee6 100644
 --- a/browser/components/DesktopActorRegistry.sys.mjs
 +++ b/browser/components/DesktopActorRegistry.sys.mjs
-@@ -387,6 +387,22 @@ let JSWINDOWACTORS = {
+@@ -389,6 +389,22 @@ let JSWINDOWACTORS = {
      remoteTypes: ["parent", "privilegedabout"],
    },
  
@@ -435,10 +435,10 @@ index 52cfb16684..0dd7774be8 100644
      parent: {
        esModuleURI: "resource:///actors/BlockedSiteParent.sys.mjs",
 diff --git a/browser/locales/en-US/browser/browser.ftl b/browser/locales/en-US/browser/browser.ftl
-index 5fad9ab8d3..6cc465be4c 100644
+index b9c1f3c6b3..26d323e57d 100644
 --- a/browser/locales/en-US/browser/browser.ftl
 +++ b/browser/locales/en-US/browser/browser.ftl
-@@ -1847,3 +1847,10 @@ reduced-protection-infobar-reload-button = Reload
+@@ -1900,3 +1900,10 @@ reduced-protection-infobar-reload-button = Reload
    .accesskey = R
  reduced-protection-infobar-never-show-button = Don’t show again
    .accesskey = D
@@ -584,7 +584,7 @@ index 7230e7742d..718795ba85 100644
     * Report a localized error for the given scope to any window we think might
     * be interested.
 diff --git a/dom/serviceworkers/ServiceWorkerPrivate.cpp b/dom/serviceworkers/ServiceWorkerPrivate.cpp
-index 9ed921283e..0115ba610c 100644
+index 7e0d178a55..6386ef24ff 100644
 --- a/dom/serviceworkers/ServiceWorkerPrivate.cpp
 +++ b/dom/serviceworkers/ServiceWorkerPrivate.cpp
 @@ -11,6 +11,7 @@
@@ -595,7 +595,7 @@ index 9ed921283e..0115ba610c 100644
  #include "mozIThirdPartyUtil.h"
  #include "mozilla/Assertions.h"
  #include "mozilla/ContentBlockingAllowList.h"
-@@ -1966,6 +1967,11 @@ void ServiceWorkerPrivate::ErrorReceived(const ErrorValue& aError) {
+@@ -1961,6 +1962,11 @@ void ServiceWorkerPrivate::ErrorReceived(const ErrorValue& aError) {
  
    ServiceWorkerInfo* info = mInfo;
  
@@ -676,10 +676,10 @@ index 47639b9c33..5ac105cbea 100644
        CreateScriptError(nullptr, JS::NothingHandleValue, aStack, aStackGlobal);
  
 diff --git a/dom/workers/remoteworkers/RemoteWorkerChild.cpp b/dom/workers/remoteworkers/RemoteWorkerChild.cpp
-index 4308545a47..6ac237fe89 100644
+index fe1d61a0a0..becaaddc58 100644
 --- a/dom/workers/remoteworkers/RemoteWorkerChild.cpp
 +++ b/dom/workers/remoteworkers/RemoteWorkerChild.cpp
-@@ -643,10 +643,13 @@ void RemoteWorkerChild::ErrorPropagationOnMainThread(
+@@ -647,10 +647,13 @@ void RemoteWorkerChild::ErrorPropagationOnMainThread(
      ErrorData data(
          aReport->mIsWarning, aReport->mLineNumber, aReport->mColumnNumber,
          aReport->mMessage, aReport->mFilename,
@@ -698,10 +698,10 @@ index 4308545a47..6ac237fe89 100644
    } else {
      value = void_t();
 diff --git a/dom/workers/remoteworkers/RemoteWorkerTypes.ipdlh b/dom/workers/remoteworkers/RemoteWorkerTypes.ipdlh
-index d4484c8300..a58aec271c 100644
+index d6725ecf36..fef3f44668 100644
 --- a/dom/workers/remoteworkers/RemoteWorkerTypes.ipdlh
 +++ b/dom/workers/remoteworkers/RemoteWorkerTypes.ipdlh
-@@ -128,6 +128,7 @@ struct ErrorData {
+@@ -127,6 +127,7 @@ struct ErrorData {
    nsString message;
    nsCString filename;
    ErrorDataNote[] notes;
@@ -710,7 +710,7 @@ index d4484c8300..a58aec271c 100644
  
  struct CSPViolation {
 diff --git a/js/public/friend/ErrorNumbers.msg b/js/public/friend/ErrorNumbers.msg
-index 49c86bad0a..a514ef19f2 100644
+index 21fa7caaf6..2a28963c59 100644
 --- a/js/public/friend/ErrorNumbers.msg
 +++ b/js/public/friend/ErrorNumbers.msg
 @@ -156,6 +156,7 @@ MSG_DEF(JSMSG_TOO_MANY_FUN_SPREADARGS, 0, JSEXN_RANGEERR, "too many function arg
@@ -722,7 +722,7 @@ index 49c86bad0a..a514ef19f2 100644
  // Date
  MSG_DEF(JSMSG_INVALID_DATE,            0, JSEXN_RANGEERR, "invalid date")
 diff --git a/js/src/builtin/TestingFunctions.cpp b/js/src/builtin/TestingFunctions.cpp
-index 23f4252ca2..daa1590071 100644
+index fc62e4169b..00c3ff2284 100644
 --- a/js/src/builtin/TestingFunctions.cpp
 +++ b/js/src/builtin/TestingFunctions.cpp
 @@ -21,6 +21,7 @@
@@ -997,16 +997,17 @@ index bf41839cde..eae678b4ff 100644
  setIonCheckGraphCoherency(false);
  load(libdir + 'bullet.js');
 diff --git a/js/src/jit-test/tests/atomics/bug1983499.js b/js/src/jit-test/tests/atomics/bug1983499.js
-index b99fcb83a9..4dfc9298a7 100644
+index abb0d00e4a..67a62ec26c 100644
 --- a/js/src/jit-test/tests/atomics/bug1983499.js
 +++ b/js/src/jit-test/tests/atomics/bug1983499.js
-@@ -1,3 +1,6 @@
-+// |jit-test| skip-if: getBuildConfiguration("big-endian")
+@@ -1,4 +1,6 @@
+-// |jit-test| test-also=--riscv-ext=rv64g --ion-eager --ion-offthread-compile=off; skip-variant-if: --riscv-ext=rv64g, !getBuildConfiguration("riscv64")
++// |jit-test| test-also=--riscv-ext=rv64g --ion-eager --ion-offthread-compile=off; skip-variant-if: --riscv-ext=rv64g, !getBuildConfiguration("riscv64"); skip-if: getBuildConfiguration("big-endian")
 +// This test asserts little-endian typed-array element order ("Little endian
 +// order!"): i16[0] over bytes 0x11,0x22 is 0x2211 on LE and 0x1122 on BE.
+ 
  function test() {
    var i8 = new Int8Array(4);
-   var i16 = new Int16Array(i8.buffer, 0, 2);
 diff --git a/js/src/jit-test/tests/basic/for-in-delete-unvisited-close.js b/js/src/jit-test/tests/basic/for-in-delete-unvisited-close.js
 new file mode 100644
 index 0000000000..391f1960dc
@@ -1178,7 +1179,7 @@ index d82c305f2d..1e815471dc 100644
 -assertEq(i32[0], magic);
 +assertEq(dv.getInt32(0, true), magic);
 diff --git a/js/src/jit-test/tests/wasm/atomic.js b/js/src/jit-test/tests/wasm/atomic.js
-index 6be16174cd..88ebb6d89c 100644
+index 421c61c329..6a24e5448d 100644
 --- a/js/src/jit-test/tests/wasm/atomic.js
 +++ b/js/src/jit-test/tests/wasm/atomic.js
 @@ -112,24 +112,37 @@ function Uint64Array(arg) {
@@ -2833,7 +2834,7 @@ index 03b8b30406..24db77f1d4 100644
  }
  
 diff --git a/js/src/jit/BaselineCacheIRCompiler.cpp b/js/src/jit/BaselineCacheIRCompiler.cpp
-index d79015bbd4..cb3d14e6f5 100644
+index 1ad57ac740..8de4efd1f5 100644
 --- a/js/src/jit/BaselineCacheIRCompiler.cpp
 +++ b/js/src/jit/BaselineCacheIRCompiler.cpp
 @@ -188,6 +188,16 @@ Address BaselineCacheIRCompiler::stubAddress(uint32_t offset) const {
@@ -2899,10 +2900,10 @@ index d79015bbd4..cb3d14e6f5 100644
      BaseIndex slot(obj, scratch1, TimesOne);
      masm.storeValue(val, slot);
 diff --git a/js/src/jit/BaselineCodeGen.cpp b/js/src/jit/BaselineCodeGen.cpp
-index 5889eac55f..7772745051 100644
+index 48b371806d..67525d472b 100644
 --- a/js/src/jit/BaselineCodeGen.cpp
 +++ b/js/src/jit/BaselineCodeGen.cpp
-@@ -505,6 +505,20 @@ static Register LoadBytecodePC(MacroAssembler& masm, Register scratch) {
+@@ -504,6 +504,20 @@ static Register LoadBytecodePC(MacroAssembler& masm, Register scratch) {
    return scratch;
  }
  
@@ -2923,7 +2924,7 @@ index 5889eac55f..7772745051 100644
  static void LoadInt8Operand(MacroAssembler& masm, Register dest) {
    Register pc = LoadBytecodePC(masm, dest);
    masm.load8SignExtend(Address(pc, sizeof(jsbytecode)), dest);
-@@ -518,6 +532,7 @@ static void LoadUint8Operand(MacroAssembler& masm, Register dest) {
+@@ -517,6 +531,7 @@ static void LoadUint8Operand(MacroAssembler& masm, Register dest) {
  static void LoadUint16Operand(MacroAssembler& masm, Register dest) {
    Register pc = LoadBytecodePC(masm, dest);
    masm.load16ZeroExtend(Address(pc, sizeof(jsbytecode)), dest);
@@ -2931,7 +2932,7 @@ index 5889eac55f..7772745051 100644
  }
  
  static void LoadConstantCompareOperand(MacroAssembler& masm,
-@@ -536,11 +551,19 @@ static void LoadConstantCompareOperand(MacroAssembler& masm,
+@@ -535,11 +550,19 @@ static void LoadConstantCompareOperand(MacroAssembler& masm,
  static void LoadInt32Operand(MacroAssembler& masm, Register dest) {
    Register pc = LoadBytecodePC(masm, dest);
    masm.load32(Address(pc, sizeof(jsbytecode)), dest);
@@ -2951,7 +2952,7 @@ index 5889eac55f..7772745051 100644
  }
  
  static void LoadUint24Operand(MacroAssembler& masm, size_t offset,
-@@ -548,6 +571,9 @@ static void LoadUint24Operand(MacroAssembler& masm, size_t offset,
+@@ -547,6 +570,9 @@ static void LoadUint24Operand(MacroAssembler& masm, size_t offset,
    // Load the opcode and operand, then left shift to discard the opcode.
    Register pc = LoadBytecodePC(masm, dest);
    masm.load32(Address(pc, offset), dest);
@@ -2961,7 +2962,7 @@ index 5889eac55f..7772745051 100644
    masm.rshift32(Imm32(8), dest);
  }
  
-@@ -557,6 +583,12 @@ static void LoadInlineValueOperand(MacroAssembler& masm, ValueOperand dest) {
+@@ -556,6 +582,12 @@ static void LoadInlineValueOperand(MacroAssembler& masm, ValueOperand dest) {
    // floating point instructions on ARM).
    Register pc = LoadBytecodePC(masm, dest.scratchReg());
    masm.loadUnalignedValue(Address(pc, sizeof(jsbytecode)), dest);
@@ -2974,7 +2975,7 @@ index 5889eac55f..7772745051 100644
  }
  
  template <typename Handler>
-@@ -1404,8 +1436,8 @@ void BaselineCompilerCodeGen::emitInitFrameFields(Register nonFunctionEnv) {
+@@ -1403,8 +1435,8 @@ void BaselineCompilerCodeGen::emitInitFrameFields(Register nonFunctionEnv) {
    // If the HasInlinedICScript flag is set in the frame descriptor, then load
    // the inlined ICScript from our caller's frame and store it in our own frame.
    Label notInlined, done;
@@ -2985,7 +2986,7 @@ index 5889eac55f..7772745051 100644
    masm.loadPtr(Address(FramePointer, 0), scratch);
    masm.loadPtr(
        Address(scratch, BaselineStubFrameLayout::InlinedICScriptOffsetFromFP),
-@@ -1470,8 +1502,8 @@ void BaselineInterpreterCodeGen::emitInitFrameFields(Register nonFunctionEnv) {
+@@ -1469,8 +1501,8 @@ void BaselineInterpreterCodeGen::emitInitFrameFields(Register nonFunctionEnv) {
  
    // Load the ICScript in scratch2..
    Label inlined, haveICScript;
@@ -2996,7 +2997,7 @@ index 5889eac55f..7772745051 100644
    masm.loadJitScript(scratch1, scratch2);
    masm.computeEffectiveAddress(Address(scratch2, JitScript::offsetOfICScript()),
                                 scratch2);
-@@ -5916,11 +5948,19 @@ void BaselineInterpreterCodeGen::emitGetTableSwitchIndex(ValueOperand val,
+@@ -5912,11 +5944,19 @@ void BaselineInterpreterCodeGen::emitGetTableSwitchIndex(ValueOperand val,
    Address lowAddr(pcReg, sizeof(jsbytecode) + TableSwitchOpLowOffset);
    Address highAddr(pcReg, sizeof(jsbytecode) + TableSwitchOpHighOffset);
  
@@ -3017,7 +3018,7 @@ index 5889eac55f..7772745051 100644
    masm.branch32(Assembler::GreaterThan, scratch2, dest, &jumpToDefault);
  
    // index := val - low.
-@@ -6636,8 +6676,8 @@ bool BaselineCompilerCodeGen::emitGeneratorResumePrologue() {
+@@ -6632,8 +6672,8 @@ bool BaselineCompilerCodeGen::emitGeneratorResumePrologue() {
    // Keep the resume path as the fall-through and let the initial call take the
    // branch.
    Label notResume;
@@ -3028,7 +3029,7 @@ index 5889eac55f..7772745051 100644
    if (!emitGeneratorResumePrologueBody()) {
      return false;
    }
-@@ -6649,9 +6689,9 @@ template <>
+@@ -6645,9 +6685,9 @@ template <>
  bool BaselineInterpreterCodeGen::emitGeneratorResumePrologue() {
    // The interpreter's prologue is shared by all scripts, so almost no frame
    // entering here is resuming. Keep the body out of line.
@@ -3042,10 +3043,10 @@ index 5889eac55f..7772745051 100644
  }
  
 diff --git a/js/src/jit/CacheIR.cpp b/js/src/jit/CacheIR.cpp
-index 40c5da5b2e..6404f760e8 100644
+index 2ea0d21711..c6ddccfd68 100644
 --- a/js/src/jit/CacheIR.cpp
 +++ b/js/src/jit/CacheIR.cpp
-@@ -12892,7 +12892,7 @@ AttachDecision InlinableNativeIRGenerator::tryAttachSpecializedFunctionBind(
+@@ -12902,7 +12902,7 @@ AttachDecision InlinableNativeIRGenerator::tryAttachSpecializedFunctionBind(
        writer.guardFunctionScript(targetId, fun->baseScript());
      }
      writer.guardFixedSlotValue(
@@ -3055,10 +3056,10 @@ index 40c5da5b2e..6404f760e8 100644
      writer.guardFixedSlotValue(targetId, JSFunction::offsetOfAtom(),
                                 fun->getReservedSlot(JSFunction::AtomSlot));
 diff --git a/js/src/jit/CacheIRCompiler.cpp b/js/src/jit/CacheIRCompiler.cpp
-index 3e3b794660..b6de631634 100644
+index a4055f0d05..8cac1360ec 100644
 --- a/js/src/jit/CacheIRCompiler.cpp
 +++ b/js/src/jit/CacheIRCompiler.cpp
-@@ -6446,7 +6446,8 @@ void CacheIRCompiler::emitActivateIterator(Register objBeingIterated,
+@@ -6454,7 +6454,8 @@ void CacheIRCompiler::emitActivateIterator(Register objBeingIterated,
    // Mark iterator as active.
    Address iterFlagsAddr(nativeIter, NativeIterator::offsetOfFlags());
    masm.storePtr(objBeingIterated, iterObjAddr);
@@ -3068,7 +3069,7 @@ index 3e3b794660..b6de631634 100644
  
    // Post-write barrier for stores to 'objectBeingIterated_'.
    emitPostBarrierSlot(
-@@ -9639,7 +9640,14 @@ void CacheIRCompiler::emitLoadStubField(StubFieldOffset val, Register dest) {
+@@ -9647,7 +9648,14 @@ void CacheIRCompiler::emitLoadStubField(StubFieldOffset val, Register dest) {
          masm.loadPtr(load, dest);
          break;
        case StubField::Type::RawInt32:
@@ -3104,10 +3105,10 @@ index 9dee04cabe..e399210155 100644
  
    int32_t getStubRawInt32(ICCacheIRStub* stub, uint32_t offset) const {
 diff --git a/js/src/jit/CodeGenerator.cpp b/js/src/jit/CodeGenerator.cpp
-index aecce64861..f2cd92db24 100644
+index 04e10d1067..2d929e1a24 100644
 --- a/js/src/jit/CodeGenerator.cpp
 +++ b/js/src/jit/CodeGenerator.cpp
-@@ -2997,7 +2997,9 @@ static JitCode* GenerateRegExpMatchStubShared(JSContext* cx,
+@@ -2998,7 +2998,9 @@ static JitCode* GenerateRegExpMatchStubShared(JSContext* cx,
      maybeTemp5 = regs.takeAny();
    }
  
@@ -3118,7 +3119,7 @@ index aecce64861..f2cd92db24 100644
    Address lastIndexSlot(regexp, RegExpObject::offsetOfLastIndex());
  
    TempAllocator temp(&cx->tempLifoAlloc());
-@@ -3037,8 +3039,10 @@ static JitCode* GenerateRegExpMatchStubShared(JSContext* cx,
+@@ -3038,8 +3040,10 @@ static JitCode* GenerateRegExpMatchStubShared(JSContext* cx,
                   ImmWord(0), &oolEntry);
  
    // Similarly, if the |hasIndices| flag is set, fall back to the OOL stub.
@@ -3131,7 +3132,7 @@ index aecce64861..f2cd92db24 100644
                      Imm32(int32_t(JS::RegExpFlag::HasIndices)), &oolEntry);
  
    Address pairCountAddress = RegExpPairCountAddress();
-@@ -3595,7 +3599,9 @@ JitCode* JitZone::generateRegExpExecTestStub(JSContext* cx) {
+@@ -3596,7 +3600,9 @@ JitCode* JitZone::generateRegExpExecTestStub(JSContext* cx) {
    Register temp2 = regs.takeAny();
    Register temp3 = regs.takeAny();
  
@@ -3142,7 +3143,7 @@ index aecce64861..f2cd92db24 100644
    Address lastIndexSlot(regexp, RegExpObject::offsetOfLastIndex());
  
    // Load lastIndex and skip RegExp execution if needed.
-@@ -6524,8 +6530,16 @@ void CodeGenerator::visitCallDOMNative(LCallDOMNative* call) {
+@@ -6532,8 +6538,16 @@ void CodeGenerator::visitCallDOMNative(LCallDOMNative* call) {
    LoadDOMPrivate(masm, obj, argPrivate,
                   static_cast<MCallDOMNative*>(call->mir())->objectKind());
  
@@ -3160,7 +3161,7 @@ index aecce64861..f2cd92db24 100644
  
    // Push our argv onto the stack
    masm.Push(argArgs);
-@@ -10347,8 +10361,15 @@ static void TableIteratorAdvance(MacroAssembler& masm, Register iter,
+@@ -10554,8 +10568,15 @@ static void TableIteratorAdvance(MacroAssembler& masm, Register iter,
    Register i = temp;
  
    // Note: |count| and |index| are stored as PrivateUint32Value. We use add32
@@ -3178,7 +3179,7 @@ index aecce64861..f2cd92db24 100644
  
    masm.unboxInt32(Address(iter, TableIteratorObject::offsetOfIndex()), i);
  
-@@ -10368,7 +10389,8 @@ static void TableIteratorAdvance(MacroAssembler& masm, Register iter,
+@@ -10575,7 +10596,8 @@ static void TableIteratorAdvance(MacroAssembler& masm, Register iter,
                         JS_HASH_KEY_EMPTY, &seek);
  
    masm.bind(&done);
@@ -3188,7 +3189,7 @@ index aecce64861..f2cd92db24 100644
  }
  
  // Corresponds to TableIteratorObject::finish.
-@@ -11101,6 +11123,12 @@ void CodeGenerator::visitWasmLoadSlot(LWasmLoadSlot* ins) {
+@@ -11308,6 +11330,12 @@ void CodeGenerator::visitWasmLoadSlot(LWasmLoadSlot* ins) {
    if (type == MIRType::Simd128) {
      MOZ_ASSERT(wideningOp == MWideningOp::None);
      FaultingCodeRange fcr = masm.loadUnalignedSimd128(addr, dst.fpu());
@@ -3201,7 +3202,7 @@ index aecce64861..f2cd92db24 100644
      EmitSignalNullCheckTrapSite(masm, ins, fcr, wasm::TrapMachineInsn::Load128);
      return;
    }
-@@ -11170,7 +11198,16 @@ void CodeGenerator::visitWasmStoreSlot(LWasmStoreSlot* ins) {
+@@ -11377,7 +11405,16 @@ void CodeGenerator::visitWasmStoreSlot(LWasmStoreSlot* ins) {
  
  #ifdef ENABLE_JIT_SIMD
    if (type == MIRType::Simd128) {
@@ -3219,7 +3220,7 @@ index aecce64861..f2cd92db24 100644
      EmitSignalNullCheckTrapSite(masm, ins, fcr,
                                  wasm::TrapMachineInsn::Store128);
      return;
-@@ -18806,14 +18843,17 @@ void CodeGenerator::visitObjectToIterator(LObjectToIterator* lir) {
+@@ -19008,14 +19045,17 @@ void CodeGenerator::visitObjectToIterator(LObjectToIterator* lir) {
      // do a VM call to replace the cached iterator with a fresh iterator
      // including indices.
      masm.branchTest32(Assembler::NonZero, iterFlagsAddr,
@@ -3239,7 +3240,7 @@ index aecce64861..f2cd92db24 100644
  
      Register enumeratorsAddr = temp2;
      masm.movePtr(ImmPtr(lir->mir()->enumeratorsAddr()), enumeratorsAddr);
-@@ -18861,7 +18901,9 @@ void CodeGenerator::emitIteratorHasIndicesAndBranch(Register iterator,
+@@ -19063,7 +19103,9 @@ void CodeGenerator::emitIteratorHasIndicesAndBranch(Register iterator,
    masm.loadPrivate(nativeIterAddr, temp);
    masm.branchTest32(Assembler::Zero,
                      Address(temp, NativeIterator::offsetOfFlags()),
@@ -3250,7 +3251,7 @@ index aecce64861..f2cd92db24 100644
  
    // Guard that the first shape stored in the iterator matches the current
    // shape of the iterated object.
-@@ -22104,8 +22146,8 @@ void CodeGenerator::visitResumeFrameArg(LResumeFrameArg* lir) {
+@@ -22318,8 +22360,8 @@ void CodeGenerator::visitResumeFrameArg(LResumeFrameArg* lir) {
  #ifdef DEBUG
    // The slots are only valid and traced on GC while this frame is mid-resume.
    Label ok;
@@ -3261,7 +3262,7 @@ index aecce64861..f2cd92db24 100644
    masm.assumeUnreachable("ResumeFrameArgs read outside a generator resume");
    masm.bind(&ok);
  #endif
-@@ -22118,8 +22160,8 @@ void CodeGenerator::visitResumeFrameArg(LResumeFrameArg* lir) {
+@@ -22332,8 +22374,8 @@ void CodeGenerator::visitResumeFrameArg(LResumeFrameArg* lir) {
  void CodeGenerator::visitIsResumingGenerator(LIsResumingGenerator* lir) {
    Register output = ToRegister(lir->output());
    Label isResuming, done;
@@ -3272,7 +3273,7 @@ index aecce64861..f2cd92db24 100644
    masm.move32(Imm32(0), output);
    masm.jump(&done);
    masm.bind(&isResuming);
-@@ -22131,8 +22173,8 @@ void CodeGenerator::visitIsResumingGeneratorAndBranch(
+@@ -22345,8 +22387,8 @@ void CodeGenerator::visitIsResumingGeneratorAndBranch(
      LIsResumingGeneratorAndBranch* lir) {
    Label* ifTrue = getJumpLabelForBranch(lir->ifTrue());
    Label* ifFalse = getJumpLabelForBranch(lir->ifFalse());
@@ -3284,10 +3285,10 @@ index aecce64861..f2cd92db24 100644
      masm.jump(ifFalse);
    }
 diff --git a/js/src/jit/InterpreterEntryTrampoline.cpp b/js/src/jit/InterpreterEntryTrampoline.cpp
-index 7b1f3002e8..e1946229fe 100644
+index 07165c9a40..57e1bc9007 100644
 --- a/js/src/jit/InterpreterEntryTrampoline.cpp
 +++ b/js/src/jit/InterpreterEntryTrampoline.cpp
-@@ -58,8 +58,8 @@ void JitRuntime::generateBaselineInterpreterEntryTrampoline(
+@@ -89,8 +89,8 @@ void JitRuntime::generateBaselineInterpreterEntryTrampoline(
    // Compute in |nargs| the number of Values the caller pushed above ThisV. The
    // loop below then copies ThisV and these Values.
    Label resuming, argsCounted, argsPushed;
@@ -3298,7 +3299,7 @@ index 7b1f3002e8..e1946229fe 100644
  
    Label notFunction;
    {
-@@ -163,8 +163,8 @@ void JitRuntime::generateBaselineInterpreterEntryTrampoline(
+@@ -194,8 +194,8 @@ void JitRuntime::generateBaselineInterpreterEntryTrampoline(
    // resuming a generator we have to propagate the IsResumingGenerator bit so
    // that the callee's prologue dispatches to the resume point.
    Label descriptorPushed, notResuming;
@@ -3372,7 +3373,7 @@ index 6028426cfd..62a3918c55 100644
      return cst;
    }
 diff --git a/js/src/jit/JitFrames.cpp b/js/src/jit/JitFrames.cpp
-index 1837ca043c..2d8e578d10 100644
+index b3d4fff159..e40c285b5d 100644
 --- a/js/src/jit/JitFrames.cpp
 +++ b/js/src/jit/JitFrames.cpp
 @@ -76,7 +76,9 @@ static inline int32_t ReadFrameInt32Slot(JitFrameLayout* fp, int32_t slot) {
@@ -3408,10 +3409,10 @@ index 90c5cf080f..de81b5c217 100644
  
  inline bool IonDOMExitFrameLayout::isMethodFrame() {
 diff --git a/js/src/jit/MIR-wasm.cpp b/js/src/jit/MIR-wasm.cpp
-index 7466e703ea..2941620c81 100644
+index ce57f614c7..33a4b35ddf 100644
 --- a/js/src/jit/MIR-wasm.cpp
 +++ b/js/src/jit/MIR-wasm.cpp
-@@ -697,28 +697,6 @@ MDefinition* MWasmScalarToSimd128::foldsTo(TempAllocator& alloc) {
+@@ -947,28 +947,6 @@ MDefinition* MWasmScalarToSimd128::foldsTo(TempAllocator& alloc) {
    return this;
  }
  
@@ -3440,7 +3441,7 @@ index 7466e703ea..2941620c81 100644
  
  static uint32_t IntegerLaneBytes(wasm::SimdOp op) {
    switch (op) {
-@@ -767,77 +745,94 @@ MDefinition* MWasmReduceSimd128::foldsTo(TempAllocator& alloc) {
+@@ -1017,77 +995,94 @@ MDefinition* MWasmReduceSimd128::foldsTo(TempAllocator& alloc) {
  #  endif
    if (input()->isWasmFloatConstant()) {
      SimdConstant c = input()->toWasmFloatConstant()->toSimd128();
@@ -3575,7 +3576,7 @@ index 7466e703ea..2941620c81 100644
  #  ifdef DEBUG
          logging.release();
 diff --git a/js/src/jit/MacroAssembler-inl.h b/js/src/jit/MacroAssembler-inl.h
-index 7619d26080..4c4ccb530d 100644
+index 3c71712d3f..53e7326260 100644
 --- a/js/src/jit/MacroAssembler-inl.h
 +++ b/js/src/jit/MacroAssembler-inl.h
 @@ -333,8 +333,8 @@ void MacroAssembler::PushFrameDescriptorForJitCall(FrameType type,
@@ -3603,7 +3604,7 @@ index 7619d26080..4c4ccb530d 100644
      branch32(Assembler::NotEqual, scratch,
               Imm32(uint32_t(FrameType::CppToJSJit)), notEntryFrame);
 diff --git a/js/src/jit/MacroAssembler.cpp b/js/src/jit/MacroAssembler.cpp
-index a4448072b4..53140eea07 100644
+index 1e68341851..43c0c495f2 100644
 --- a/js/src/jit/MacroAssembler.cpp
 +++ b/js/src/jit/MacroAssembler.cpp
 @@ -564,8 +564,8 @@ void MacroAssembler::createFunctionClone(Register result, Register canonical,
@@ -3643,7 +3644,7 @@ index a4448072b4..53140eea07 100644
    };
    store64(pair(flags, initializedLength), header);
    store64(pair(capacity, length), Address(header.base, header.offset + 8));
-@@ -3261,7 +3266,8 @@ void MacroAssembler::extractCurrentIndexAndKindFromIterator(Register iterator,
+@@ -3262,7 +3267,8 @@ void MacroAssembler::extractCurrentIndexAndKindFromIterator(Register iterator,
    Label iterActive;
    branchTest32(Assembler::NonZero,
                 Address(outIndex, NativeIterator::offsetOfFlags()),
@@ -3653,7 +3654,7 @@ index a4448072b4..53140eea07 100644
    assumeUnreachable("iterator-index fast path on an inactive iterator");
    bind(&iterActive);
  #endif
-@@ -5910,7 +5916,9 @@ void MacroAssembler::minMaxArrayNumber(Register array, FloatRegister result,
+@@ -5909,7 +5915,9 @@ void MacroAssembler::minMaxArrayNumber(Register array, FloatRegister result,
  void MacroAssembler::loadRegExpLastIndex(Register regexp, Register string,
                                           Register lastIndex,
                                           Label* notFoundZeroLastIndex) {
@@ -3664,7 +3665,7 @@ index a4448072b4..53140eea07 100644
    Address lastIndexSlot(regexp, RegExpObject::offsetOfLastIndex());
    Address stringLength(string, JSString::offsetOfLength());
  
-@@ -6174,8 +6182,14 @@ void MacroAssembler::branchTestObjShapeListSetOffset(
+@@ -6173,8 +6181,14 @@ void MacroAssembler::branchTestObjShapeListSetOffset(
                               shapeScratch, endScratch, spectreScratch, fail);
  
    // The shapeElements register points to the matched shape (if found).
@@ -3680,7 +3681,7 @@ index a4448072b4..53140eea07 100644
  }
  
  void MacroAssembler::branchTestObjCompartment(Condition cond, Register obj,
-@@ -10026,7 +10040,9 @@ void MacroAssembler::branchIfNativeIteratorNotReusable(Register ni,
+@@ -10041,7 +10055,9 @@ void MacroAssembler::branchIfNativeIteratorNotReusable(Register ni,
  #ifdef DEBUG
    Label niIsInitialized;
    branchTest32(Assembler::NonZero, flagsAddr,
@@ -3691,7 +3692,7 @@ index a4448072b4..53140eea07 100644
    assumeUnreachable(
        "Expected a NativeIterator that's been completely "
        "initialized");
-@@ -10034,7 +10050,9 @@ void MacroAssembler::branchIfNativeIteratorNotReusable(Register ni,
+@@ -10049,7 +10065,9 @@ void MacroAssembler::branchIfNativeIteratorNotReusable(Register ni,
  #endif
  
    branchTest32(Assembler::NonZero, flagsAddr,
@@ -3702,7 +3703,7 @@ index a4448072b4..53140eea07 100644
  }
  
  static void LoadNativeIterator(MacroAssembler& masm, Register obj,
-@@ -10113,7 +10131,9 @@ void MacroAssembler::maybeLoadIteratorFromShape(Register obj, Register dest,
+@@ -10128,7 +10146,9 @@ void MacroAssembler::maybeLoadIteratorFromShape(Register obj, Register dest,
           temp3);
    branchTest32(Assembler::Zero,
                 Address(nativeIterator, NativeIterator::offsetOfFlags()),
@@ -3713,7 +3714,7 @@ index a4448072b4..53140eea07 100644
  
    computeEffectiveAddress(BaseIndex(nativeIterator, temp3, Scale::TimesFour),
                            nativeIterator);
-@@ -10194,7 +10214,14 @@ void MacroAssembler::iteratorMore(Register obj, ValueOperand output,
+@@ -10209,7 +10229,14 @@ void MacroAssembler::iteratorMore(Register obj, ValueOperand output,
    loadPtr(propAddr, temp);
  
    // Increase the cursor.
@@ -3728,7 +3729,7 @@ index a4448072b4..53140eea07 100644
  
    // Check if the property has been deleted while iterating. Skip it if so.
    branchTestPtr(Assembler::NonZero, temp,
-@@ -10242,7 +10269,9 @@ void MacroAssembler::iteratorClose(Register obj, Register temp1, Register temp2,
+@@ -10257,7 +10284,9 @@ void MacroAssembler::iteratorClose(Register obj, Register temp1, Register temp2,
    // unlinked. See NativeIterator::isEmptyIteratorSingleton.
    Label done;
    branchTest32(Assembler::NonZero, flagsAddr,
@@ -3739,7 +3740,7 @@ index a4448072b4..53140eea07 100644
  
    // Clear objectBeingIterated.
    Address iterObjAddr(temp1, NativeIterator::offsetOfObjectBeingIterated());
-@@ -10255,7 +10284,8 @@ void MacroAssembler::iteratorClose(Register obj, Register temp1, Register temp2,
+@@ -10270,7 +10299,8 @@ void MacroAssembler::iteratorClose(Register obj, Register temp1, Register temp2,
    // Clear deleted bits (only if we have unvisited deletions)
    Label clearDeletedLoopStart, clearDeletedLoopEnd;
    branchTest32(Assembler::Zero, flagsAddr,
@@ -3749,7 +3750,7 @@ index a4448072b4..53140eea07 100644
                 &clearDeletedLoopEnd);
  
    load32(Address(temp1, NativeIterator::offsetOfPropertyCount()), temp3);
-@@ -10267,15 +10297,25 @@ void MacroAssembler::iteratorClose(Register obj, Register temp1, Register temp2,
+@@ -10282,15 +10312,25 @@ void MacroAssembler::iteratorClose(Register obj, Register temp1, Register temp2,
        Address(temp1, NativeIterator::offsetOfFirstProperty()), temp2);
  
    bind(&clearDeletedLoopStart);
@@ -3778,7 +3779,7 @@ index a4448072b4..53140eea07 100644
          flagsAddr);
  
    // Unlink from the iterator list.
-@@ -10630,11 +10670,14 @@ void MacroAssembler::prepareHashBigInt(Register bigInt, Register result,
+@@ -10645,11 +10685,14 @@ void MacroAssembler::prepareHashBigInt(Register bigInt, Register result,
  
    {
      // Compute |AddToHash(AddToHash(hash, data), sizeof(Digit))|.
@@ -3797,10 +3798,10 @@ index a4448072b4..53140eea07 100644
  #elif JS_PUNBOX64
      // Use a single 64-bit load on non-MIPS64 platforms.
 diff --git a/js/src/jit/MacroAssembler.h b/js/src/jit/MacroAssembler.h
-index f10ac96cae..ecc182854f 100644
+index 88eefaa8a4..4ed800375e 100644
 --- a/js/src/jit/MacroAssembler.h
 +++ b/js/src/jit/MacroAssembler.h
-@@ -832,7 +832,6 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -854,7 +854,6 @@ class MacroAssembler : public MacroAssemblerSpecific {
    inline void callWithABI(Register fun, ABIType result = ABIType::General);
    inline void callWithABI(const Address& fun,
                            ABIType result = ABIType::General);
@@ -4223,7 +4224,7 @@ index dbb341eebb..56f68be56a 100644
  }
  
 diff --git a/js/src/jit/ppc64/MacroAssembler-ppc64.cpp b/js/src/jit/ppc64/MacroAssembler-ppc64.cpp
-index ef25a99034..93e3df76a8 100644
+index 2fbc91a0d1..ee7e873d03 100644
 --- a/js/src/jit/ppc64/MacroAssembler-ppc64.cpp
 +++ b/js/src/jit/ppc64/MacroAssembler-ppc64.cpp
 @@ -16,6 +16,7 @@
@@ -4234,7 +4235,7 @@ index ef25a99034..93e3df76a8 100644
  #include "wasm/WasmStubs.h"
  
  #include "jit/MacroAssembler-inl.h"
-@@ -2077,6 +2078,28 @@ void MacroAssemblerPPC64Compat::profilerExitFrame() {
+@@ -2088,6 +2089,28 @@ void MacroAssemblerPPC64Compat::profilerExitFrame() {
  // ========================================================================
  // Atomic operations.
  
@@ -4263,7 +4264,7 @@ index ef25a99034..93e3df76a8 100644
  // Compute the effective address of a wasm heap access into dest. Ion keeps
  // Memory32 indexes as sign-extended int32 values in registers, so when the
  // caller says so, fold a zero-extension of the index into the address
-@@ -2132,6 +2155,24 @@ static FaultingCodeRange CompareExchange(MacroAssembler& masm,
+@@ -2143,6 +2166,24 @@ static FaultingCodeRange CompareExchange(MacroAssembler& masm,
  
    if (nbytes == 4) {
      masm.memoryBarrierBefore(sync);
@@ -4288,7 +4289,7 @@ index ef25a99034..93e3df76a8 100644
      masm.bind(&again);
  
      if (access) {
-@@ -2142,6 +2183,11 @@ static FaultingCodeRange CompareExchange(MacroAssembler& masm,
+@@ -2153,6 +2194,11 @@ static FaultingCodeRange CompareExchange(MacroAssembler& masm,
      if (access) {
        masm.appendAndVerify(*access, wasm::TrapMachineInsn::Atomic, fcr);
      }
@@ -4300,7 +4301,7 @@ index ef25a99034..93e3df76a8 100644
      // ma_cmp(..., is32bit=true) emits cmpw, which compares only bits
      // 32:63 (low 32) of both operands per ISA v3.0B. The upper
      // 32 bits of oldval are ignored, so no canonicalising extsw needed.
-@@ -2155,6 +2201,11 @@ static FaultingCodeRange CompareExchange(MacroAssembler& masm,
+@@ -2166,6 +2212,11 @@ static FaultingCodeRange CompareExchange(MacroAssembler& masm,
      // lwarx zero-extends; sign-extend for 32-bit canonical form.
      masm.as_extsw(output, output);
  
@@ -4312,7 +4313,7 @@ index ef25a99034..93e3df76a8 100644
      return fcr;
    }
  
-@@ -2188,6 +2239,17 @@ static FaultingCodeRange CompareExchange(MacroAssembler& masm,
+@@ -2199,6 +2250,17 @@ static FaultingCodeRange CompareExchange(MacroAssembler& masm,
        break;
      case 2:
        masm.as_lharx(output, r0, scratch);
@@ -4330,7 +4331,7 @@ index ef25a99034..93e3df76a8 100644
        if (signExtend) {
          masm.as_extsh(valueTemp, oldval);
          masm.as_extsh(output, output);
-@@ -2206,7 +2268,20 @@ static FaultingCodeRange CompareExchange(MacroAssembler& masm,
+@@ -2217,7 +2279,20 @@ static FaultingCodeRange CompareExchange(MacroAssembler& masm,
    if (nbytes == 1) {
      masm.as_stbcx(newval, r0, scratch);
    } else {
@@ -4351,7 +4352,7 @@ index ef25a99034..93e3df76a8 100644
    }
    masm.ma_b(Assembler::NotEqual, &again);
  
-@@ -2233,6 +2308,20 @@ static FaultingCodeRange CompareExchange64(MacroAssembler& masm,
+@@ -2244,6 +2319,20 @@ static FaultingCodeRange CompareExchange64(MacroAssembler& masm,
  
    masm.memoryBarrierBefore(sync);
  
@@ -4372,7 +4373,7 @@ index ef25a99034..93e3df76a8 100644
    masm.bind(&tryAgain);
  
    if (access) {
-@@ -2244,6 +2333,14 @@ static FaultingCodeRange CompareExchange64(MacroAssembler& masm,
+@@ -2255,6 +2344,14 @@ static FaultingCodeRange CompareExchange64(MacroAssembler& masm,
      masm.appendAndVerify(*access, wasm::TrapMachineInsn::Atomic, fcr);
    }
  
@@ -4387,7 +4388,7 @@ index ef25a99034..93e3df76a8 100644
    masm.ma_cmp(output.reg, expect.reg, Assembler::NotEqual);
    masm.ma_b(Assembler::NotEqual, &exit);
    masm.as_stdcx(replace.reg, r0, scratch);
-@@ -2252,6 +2349,11 @@ static FaultingCodeRange CompareExchange64(MacroAssembler& masm,
+@@ -2263,6 +2360,11 @@ static FaultingCodeRange CompareExchange64(MacroAssembler& masm,
    masm.memoryBarrierAfter(sync);
  
    masm.bind(&exit);
@@ -4399,7 +4400,7 @@ index ef25a99034..93e3df76a8 100644
    return fcr;
  }
  
-@@ -2287,6 +2389,22 @@ static FaultingCodeRange AtomicExchange(MacroAssembler& masm,
+@@ -2298,6 +2400,22 @@ static FaultingCodeRange AtomicExchange(MacroAssembler& masm,
  
    if (nbytes == 4) {
      masm.memoryBarrierBefore(sync);
@@ -4422,7 +4423,7 @@ index ef25a99034..93e3df76a8 100644
      masm.bind(&again);
  
      if (access) {
-@@ -2301,6 +2419,13 @@ static FaultingCodeRange AtomicExchange(MacroAssembler& masm,
+@@ -2312,6 +2430,13 @@ static FaultingCodeRange AtomicExchange(MacroAssembler& masm,
      masm.ma_b(Assembler::NotEqual, &again);
  
      masm.memoryBarrierAfter(sync);
@@ -4436,7 +4437,7 @@ index ef25a99034..93e3df76a8 100644
      // lwarx zero-extends; sign-extend for 32-bit canonical form.
      masm.as_extsw(output, output);
  
-@@ -2327,7 +2452,24 @@ static FaultingCodeRange AtomicExchange(MacroAssembler& masm,
+@@ -2338,7 +2463,24 @@ static FaultingCodeRange AtomicExchange(MacroAssembler& masm,
      masm.as_stbcx(value, r0, memTemp);
    } else {
      masm.as_lharx(output, r0, memTemp);
@@ -4461,7 +4462,7 @@ index ef25a99034..93e3df76a8 100644
    }
    if (access) {
      masm.appendAndVerify(*access, wasm::TrapMachineInsn::Atomic, fcr);
-@@ -2363,6 +2505,20 @@ static FaultingCodeRange AtomicExchange64(MacroAssembler& masm,
+@@ -2374,6 +2516,20 @@ static FaultingCodeRange AtomicExchange64(MacroAssembler& masm,
  
    masm.memoryBarrierBefore(sync);
  
@@ -4482,7 +4483,7 @@ index ef25a99034..93e3df76a8 100644
    masm.bind(&tryAgain);
  
    if (access) {
-@@ -2378,6 +2534,13 @@ static FaultingCodeRange AtomicExchange64(MacroAssembler& masm,
+@@ -2389,6 +2545,13 @@ static FaultingCodeRange AtomicExchange64(MacroAssembler& masm,
    masm.ma_b(Assembler::NotEqual, &tryAgain);
  
    masm.memoryBarrierAfter(sync);
@@ -4496,7 +4497,7 @@ index ef25a99034..93e3df76a8 100644
    return fcr;
  }
  
-@@ -2426,6 +2589,18 @@ static FaultingCodeRange AtomicFetchOp(MacroAssembler& masm,
+@@ -2437,6 +2600,18 @@ static FaultingCodeRange AtomicFetchOp(MacroAssembler& masm,
        masm.appendAndVerify(*access, wasm::TrapMachineInsn::Atomic, fcr);
      }
  
@@ -4515,7 +4516,7 @@ index ef25a99034..93e3df76a8 100644
      switch (op) {
        case AtomicOp::Add:
          masm.as_add(scratch, output, value);
-@@ -2446,11 +2621,22 @@ static FaultingCodeRange AtomicFetchOp(MacroAssembler& masm,
+@@ -2457,11 +2632,22 @@ static FaultingCodeRange AtomicFetchOp(MacroAssembler& masm,
          MOZ_CRASH();
      }
  
@@ -4539,7 +4540,7 @@ index ef25a99034..93e3df76a8 100644
      masm.as_extsw(output, output);
  
      return fcr;
-@@ -2482,6 +2668,17 @@ static FaultingCodeRange AtomicFetchOp(MacroAssembler& masm,
+@@ -2493,6 +2679,17 @@ static FaultingCodeRange AtomicFetchOp(MacroAssembler& masm,
      masm.appendAndVerify(*access, wasm::TrapMachineInsn::Atomic, fcr);
    }
  
@@ -4557,7 +4558,7 @@ index ef25a99034..93e3df76a8 100644
    switch (op) {
      case AtomicOp::Add:
        masm.as_add(valueTemp, output, value);
-@@ -2502,6 +2699,16 @@ static FaultingCodeRange AtomicFetchOp(MacroAssembler& masm,
+@@ -2513,6 +2710,16 @@ static FaultingCodeRange AtomicFetchOp(MacroAssembler& masm,
        MOZ_CRASH();
    }
  
@@ -4574,7 +4575,7 @@ index ef25a99034..93e3df76a8 100644
    if (nbytes == 1) {
      masm.as_stbcx(valueTemp, r0, memTemp);
    } else {
-@@ -2549,6 +2756,16 @@ static FaultingCodeRange AtomicFetchOp64(MacroAssembler& masm,
+@@ -2560,6 +2767,16 @@ static FaultingCodeRange AtomicFetchOp64(MacroAssembler& masm,
      masm.appendAndVerify(*access, wasm::TrapMachineInsn::Atomic, fcr);
    }
  
@@ -4591,7 +4592,7 @@ index ef25a99034..93e3df76a8 100644
    switch (op) {
      case AtomicOp::Add:
        masm.as_add(temp.reg, output.reg, value.reg);
-@@ -2569,6 +2786,12 @@ static FaultingCodeRange AtomicFetchOp64(MacroAssembler& masm,
+@@ -2580,6 +2797,12 @@ static FaultingCodeRange AtomicFetchOp64(MacroAssembler& masm,
        MOZ_CRASH();
    }
  
@@ -4604,7 +4605,7 @@ index ef25a99034..93e3df76a8 100644
    masm.as_stdcx(temp.reg, r0, scratch);
    masm.ma_b(Assembler::NotEqual, &tryAgain);
  
-@@ -2619,6 +2842,15 @@ static void AtomicEffectOp(MacroAssembler& masm,
+@@ -2630,6 +2853,15 @@ static void AtomicEffectOp(MacroAssembler& masm,
        masm.appendAndVerify(*access, wasm::TrapMachineInsn::Atomic, fcr);
      }
  
@@ -4620,7 +4621,7 @@ index ef25a99034..93e3df76a8 100644
      switch (op) {
        case AtomicOp::Add:
          masm.as_add(scratch2, scratch2, value);
-@@ -2639,6 +2871,13 @@ static void AtomicEffectOp(MacroAssembler& masm,
+@@ -2650,6 +2882,13 @@ static void AtomicEffectOp(MacroAssembler& masm,
          MOZ_CRASH();
      }
  
@@ -4634,7 +4635,7 @@ index ef25a99034..93e3df76a8 100644
      masm.as_stwcx(scratch2, r0, scratch);
      masm.ma_b(Assembler::NotEqual, &again);
  
-@@ -2672,6 +2911,17 @@ static void AtomicEffectOp(MacroAssembler& masm,
+@@ -2683,6 +2922,17 @@ static void AtomicEffectOp(MacroAssembler& masm,
      masm.appendAndVerify(*access, wasm::TrapMachineInsn::Atomic, fcr);
    }
  
@@ -4652,7 +4653,7 @@ index ef25a99034..93e3df76a8 100644
    switch (op) {
      case AtomicOp::Add:
        masm.as_add(scratch2, scratch2, value);
-@@ -2692,6 +2942,14 @@ static void AtomicEffectOp(MacroAssembler& masm,
+@@ -2703,6 +2953,14 @@ static void AtomicEffectOp(MacroAssembler& masm,
        MOZ_CRASH();
    }
  
@@ -4667,7 +4668,7 @@ index ef25a99034..93e3df76a8 100644
    if (nbytes == 1) {
      masm.as_stbcx(scratch2, r0, scratch);
    } else {
-@@ -3094,6 +3352,28 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmProbeLastByte(
+@@ -3105,6 +3363,28 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmProbeLastByte(
    return fcr;
  }
  
@@ -4696,7 +4697,7 @@ index ef25a99034..93e3df76a8 100644
  FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadImpl(
      const wasm::MemoryAccessDesc& access, Register memoryBase, Register ptr,
      Register ptrScratch, AnyRegister output) {
-@@ -3123,14 +3403,28 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadImpl(
+@@ -3134,14 +3414,28 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadImpl(
        as_lbzx(output.gpr(), memoryBase, ptr);
        break;
      case Scalar::Int16:
@@ -4725,7 +4726,7 @@ index ef25a99034..93e3df76a8 100644
        as_extsw(output.gpr(), output.gpr());
        break;
      case Scalar::Float64:
-@@ -3141,6 +3435,18 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadImpl(
+@@ -3152,6 +3446,18 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadImpl(
          // through ScratchDoubleReg (FPR f0, encoding 0).
          ScratchDoubleScope dscratch(asMasm());
          as_lfdx(dscratch, memoryBase, ptr);
@@ -4744,7 +4745,7 @@ index ef25a99034..93e3df76a8 100644
          if (access.isZeroExtendSimd128Load()) {
            // Loaded value goes to BE dw1 (= LE dw0 = lane 0); BE dw0 = 0.
            as_xxlxor(ScratchSimd128Reg, ScratchSimd128Reg, ScratchSimd128Reg);
-@@ -3174,15 +3480,29 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadImpl(
+@@ -3185,15 +3491,29 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadImpl(
            }
          }
        } else {
@@ -4775,7 +4776,7 @@ index ef25a99034..93e3df76a8 100644
          as_xxlxor(output.fpu(), output.fpu(), output.fpu());
          if (HasPOWER9()) {
            as_mtvsrws(ScratchSimd128Reg, tmp);
-@@ -3195,15 +3515,44 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadImpl(
+@@ -3206,15 +3526,44 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadImpl(
            as_xxpermdi(output.fpu(), output.fpu(), ScratchSimd128Reg, 0);
          }
        } else {
@@ -4820,7 +4821,7 @@ index ef25a99034..93e3df76a8 100644
        }
        break;
      default:
-@@ -3240,8 +3589,22 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmStoreImpl(
+@@ -3251,8 +3600,22 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmStoreImpl(
    // store, the faulting instruction (stxvd2x) is after a byte-swap
    // (xxpermdi), so we defer the trap site recording.
    // Flush pool first; see comment in wasmLoadImpl.
@@ -4844,7 +4845,7 @@ index ef25a99034..93e3df76a8 100644
      m_buffer.flushPool();
      fcr = FaultingCodeRange(currentOffset());
    }
-@@ -3253,26 +3616,82 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmStoreImpl(
+@@ -3264,26 +3627,82 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmStoreImpl(
        break;
      case Scalar::Int16:
      case Scalar::Uint16:
@@ -4927,7 +4928,7 @@ index ef25a99034..93e3df76a8 100644
          m_buffer.flushPool();  // see comment in wasmLoadImpl
          fcr = FaultingCodeRange(currentOffset());
          as_stxvd2x(ScratchSimd128Reg, memoryBase, ptr);
-@@ -3319,21 +3738,42 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadI64Impl(
+@@ -3330,21 +3749,42 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadI64Impl(
        as_lbzx(output.reg, memoryBase, ptr);
        break;
      case Scalar::Int16:
@@ -4970,7 +4971,7 @@ index ef25a99034..93e3df76a8 100644
        break;
      default:
        MOZ_CRASH("unexpected array type");
-@@ -3374,14 +3814,26 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmStoreI64Impl(
+@@ -3385,14 +3825,26 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmStoreI64Impl(
        break;
      case Scalar::Int16:
      case Scalar::Uint16:
@@ -4998,7 +4999,7 @@ index ef25a99034..93e3df76a8 100644
      default:
        MOZ_CRASH("unexpected array type");
 diff --git a/js/src/jit/ppc64/MacroAssembler-ppc64.h b/js/src/jit/ppc64/MacroAssembler-ppc64.h
-index ee31ad77e1..83ecf6eb6b 100644
+index cb6c9e2bba..e2e3cf6aae 100644
 --- a/js/src/jit/ppc64/MacroAssembler-ppc64.h
 +++ b/js/src/jit/ppc64/MacroAssembler-ppc64.h
 @@ -158,6 +158,15 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
@@ -5066,7 +5067,7 @@ index ee31ad77e1..83ecf6eb6b 100644
    }
    void movePtr(wasm::SymbolicAddress imm, Register dest) {
      BufferOffset bo = emitLoad64Stanza(dest, (uint64_t)-1);
-@@ -1044,6 +1074,25 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
+@@ -1045,6 +1075,25 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
      splitTag(value, tag);
    }
  
@@ -5092,7 +5093,7 @@ index ee31ad77e1..83ecf6eb6b 100644
    void unboxNonDouble(const ValueOperand& operand, Register dest,
                        JSValueType type) {
      unboxNonDouble(operand.valueReg(), dest, type);
-@@ -1052,7 +1101,7 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
+@@ -1053,7 +1102,7 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
    void unboxNonDouble(T src, Register dest, JSValueType type) {
      MOZ_ASSERT(type != JSVAL_TYPE_DOUBLE);
      if (type == JSVAL_TYPE_INT32 || type == JSVAL_TYPE_BOOLEAN) {
@@ -5101,7 +5102,7 @@ index ee31ad77e1..83ecf6eb6b 100644
        return;
      }
      loadPtr(src, dest);
-@@ -1106,13 +1155,21 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
+@@ -1107,13 +1156,21 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
    void unboxInt32(const ValueOperand& operand, Register dest) {
      as_extsw(dest, operand.valueReg());
    }
@@ -5242,7 +5243,7 @@ index 213b486c82..3121b90b40 100644
  static_assert(
      std::is_same_v<
 diff --git a/js/src/shell/js.cpp b/js/src/shell/js.cpp
-index 7653697de7..8d76ed94a9 100644
+index 4353be34a3..da10ad0cbc 100644
 --- a/js/src/shell/js.cpp
 +++ b/js/src/shell/js.cpp
 @@ -11,6 +11,7 @@
@@ -5253,7 +5254,7 @@ index 7653697de7..8d76ed94a9 100644
  #include "mozilla/EnumSet.h"
  #include "mozilla/IntegerPrintfMacros.h"
  #include "mozilla/mozalloc.h"
-@@ -9604,9 +9605,11 @@ static bool CompressLZ4(JSContext* cx, unsigned argc, Value* vp) {
+@@ -9654,9 +9655,11 @@ static bool CompressLZ4(JSContext* cx, unsigned argc, Value* vp) {
      return false;
    }
  
@@ -5268,7 +5269,7 @@ index 7653697de7..8d76ed94a9 100644
  
    // Compress the bytes into the output
    char* compressedBytesStart = ((char*)output.get()) + LZ4HeaderSize;
-@@ -9643,9 +9646,12 @@ static bool DecompressLZ4(JSContext* cx, unsigned argc, Value* vp) {
+@@ -9693,9 +9696,12 @@ static bool DecompressLZ4(JSContext* cx, unsigned argc, Value* vp) {
      return false;
    }
  
@@ -5285,7 +5286,7 @@ index 7653697de7..8d76ed94a9 100644
      JS_ReportErrorASCII(cx, "Invalid magic header");
      return false;
 diff --git a/js/src/tests/jstests.list b/js/src/tests/jstests.list
-index a7be3df83e..70931292bb 100644
+index 1fbdcf3a62..ac9fb6b0f7 100644
 --- a/js/src/tests/jstests.list
 +++ b/js/src/tests/jstests.list
 @@ -13,6 +13,11 @@ slow script test262/built-ins/decodeURIComponent/S15.1.3.2_A2.5_T1.js
@@ -5429,10 +5430,10 @@ index 7c550097f3..2c8a55c751 100644
      return offsetof(NativeIterator, objShape_);
    }
 diff --git a/js/src/vm/JSFunction.h b/js/src/vm/JSFunction.h
-index d2f7d6a8b9..21624e975f 100644
+index 4890ba9383..e8ec02e37c 100644
 --- a/js/src/vm/JSFunction.h
 +++ b/js/src/vm/JSFunction.h
-@@ -451,7 +451,19 @@ class JSFunction : public js::NativeObject {
+@@ -447,7 +447,19 @@ class JSFunction : public js::NativeObject {
    }
  
   public:
@@ -5475,7 +5476,7 @@ index 594179be7d..68d0c88ec1 100644
      return getFixedSlotOffsetTyped(SHARED_SLOT);
    }
 diff --git a/js/src/vm/StructuredClone.cpp b/js/src/vm/StructuredClone.cpp
-index 075aa36385..bc88e28068 100644
+index 5171e30932..2a3cf7ee59 100644
 --- a/js/src/vm/StructuredClone.cpp
 +++ b/js/src/vm/StructuredClone.cpp
 @@ -3602,8 +3602,8 @@ bool JSStructuredCloneReader::readTransferMap() {
@@ -5511,10 +5512,10 @@ index 075aa36385..bc88e28068 100644
    return true;
  }
 diff --git a/js/src/wasm/WasmBCFrame.h b/js/src/wasm/WasmBCFrame.h
-index aa2313a93d..187a9597cf 100644
+index 4cb333cda9..56563048fe 100644
 --- a/js/src/wasm/WasmBCFrame.h
 +++ b/js/src/wasm/WasmBCFrame.h
-@@ -887,7 +887,15 @@ class BaseStackFrame final : public BaseStackFrameAllocator {
+@@ -889,7 +889,15 @@ class BaseStackFrame final : public BaseStackFrameAllocator {
    }
  
    void loadStackI32(int32_t offset, RegI32 dest) {
@@ -5530,7 +5531,7 @@ index aa2313a93d..187a9597cf 100644
    }
  
    void loadStackI64(int32_t offset, RegI64 dest) {
-@@ -1084,7 +1092,14 @@ class BaseStackFrame final : public BaseStackFrameAllocator {
+@@ -1086,7 +1094,14 @@ class BaseStackFrame final : public BaseStackFrameAllocator {
      if (StackSizeOfFloat == 4) {
        store32BitsToStack(bits.i32, destHeight, temp);
      } else {
@@ -5545,7 +5546,7 @@ index aa2313a93d..187a9597cf 100644
      }
    }
  
-@@ -1106,6 +1121,17 @@ class BaseStackFrame final : public BaseStackFrameAllocator {
+@@ -1108,6 +1123,17 @@ class BaseStackFrame final : public BaseStackFrameAllocator {
      } bits{};
      static_assert(sizeof(bits) == 16);
      memcpy(bits.bytes, imm.bytes, 16);
@@ -5586,7 +5587,7 @@ index eab3a303ba..20300a55cb 100644
  
  void BaseCompiler::boundsCheck4GBOrLargerAccess(uint32_t memoryIndex,
 diff --git a/js/src/wasm/WasmBaselineCompile.cpp b/js/src/wasm/WasmBaselineCompile.cpp
-index 7f968735f3..915ed32c2f 100644
+index 14bbcaf03d..1786963cce 100644
 --- a/js/src/wasm/WasmBaselineCompile.cpp
 +++ b/js/src/wasm/WasmBaselineCompile.cpp
 @@ -2192,11 +2192,16 @@ bool BaseCompiler::callIndirect(uint32_t funcTypeIndex, uint32_t tableIndex,
@@ -5760,7 +5761,7 @@ index a37ce27c85..73575b9a48 100644
    if (!HasJitBackend()) {
      return false;
 diff --git a/js/src/wasm/WasmInstance.cpp b/js/src/wasm/WasmInstance.cpp
-index e928197cdb..797dfa3900 100644
+index 8eaa3401a1..669624fd96 100644
 --- a/js/src/wasm/WasmInstance.cpp
 +++ b/js/src/wasm/WasmInstance.cpp
 @@ -235,9 +235,29 @@ static bool UnpackResults(JSContext* cx, const ValTypeVector& resultTypes,
@@ -5794,7 +5795,7 @@ index e928197cdb..797dfa3900 100644
    }
  
    return true;
-@@ -1574,6 +1594,18 @@ static bool ArrayCopyFromData(JSContext* cx, Handle<WasmArrayObject*> arrayObj,
+@@ -1573,6 +1593,18 @@ static bool ArrayCopyFromData(JSContext* cx, Handle<WasmArrayObject*> arrayObj,
      MOZ_RELEASE_ASSERT(seg);
      memcpy(&arrayObj->data_[dstByteOffset], &seg->bytes[segByteOffset],
             size_t(numBytesToCopy.value()));
@@ -5813,7 +5814,7 @@ index e928197cdb..797dfa3900 100644
    }
  
    return true;
-@@ -3632,6 +3664,13 @@ bool wasm::ResultsToJSValue(JSContext* cx, ResultType type,
+@@ -3645,6 +3677,13 @@ bool wasm::ResultsToJSValue(JSContext* cx, ResultType type,
      const ABIResult& result = iter.cur();
      if (result.onStack()) {
        char* loc = stackResultsLoc.value() + result.stackOffset();
@@ -5851,7 +5852,7 @@ index da160f1ec2..413178a8aa 100644
  
  struct TagInstanceData {
 diff --git a/js/src/wasm/WasmIonCompile.cpp b/js/src/wasm/WasmIonCompile.cpp
-index a3b19ccbf9..3660be6602 100644
+index 3e9bf534e6..ddc4dbafd8 100644
 --- a/js/src/wasm/WasmIonCompile.cpp
 +++ b/js/src/wasm/WasmIonCompile.cpp
 @@ -1482,6 +1482,17 @@ class FunctionCompiler {
@@ -5891,7 +5892,7 @@ index a3b19ccbf9..3660be6602 100644
  
    MDefinition* loadTableElements(uint32_t tableIndex) {
 diff --git a/js/src/wasm/WasmStubs.cpp b/js/src/wasm/WasmStubs.cpp
-index 51168ead68..a15a4917e0 100644
+index 6a7292767f..13e30c826d 100644
 --- a/js/src/wasm/WasmStubs.cpp
 +++ b/js/src/wasm/WasmStubs.cpp
 @@ -414,6 +414,12 @@ static void SetupABIArguments(MacroAssembler& masm, const FuncExport& fe,

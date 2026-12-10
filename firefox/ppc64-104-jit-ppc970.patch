@@ -1,7 +1,7 @@
-From 0446aff35faff1b867bcd3ea928427171fe0f91a Mon Sep 17 00:00:00 2001
+From bcf9fa4b865c39b91ac5e249419c518a1abf8e12 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Trung=20L=C3=AA?= <8@tle.id.au>
 Date: Mon, 3 Aug 2026 20:10:23 +1000
-Subject: [PATCH 25/30] Add POWERPC 970 (Apple G4/G5) JIT support
+Subject: [PATCH 10/30] Add POWERPC 970 (Apple G4/G5) JIT support
 
 Add a pre-VSX tier to the PPC64 JIT so the engine runs with the JIT
 enabled on PowerPC 970 (ISA 2.01) hardware, detected at runtime via
@@ -57,16 +57,16 @@ Assisted-by: Alexander Baldeck <alex.bldck@gmail.com>
  js/src/jit/ppc64/Assembler-ppc64.h            |  29 +-
  js/src/jit/ppc64/Lowering-ppc64.cpp           |  70 +-
  js/src/jit/ppc64/MacroAssembler-ppc64-inl.h   | 142 ++-
- js/src/jit/ppc64/MacroAssembler-ppc64.cpp     | 983 +++++++++++++-----
+ js/src/jit/ppc64/MacroAssembler-ppc64.cpp     | 985 +++++++++++++-----
  js/src/jit/ppc64/MacroAssembler-ppc64.h       | 235 ++++-
- 10 files changed, 1402 insertions(+), 356 deletions(-)
+ 10 files changed, 1404 insertions(+), 356 deletions(-)
  create mode 100644 js/src/jit-test/tests/ion/round-modes-edge-values.js
 
 diff --git a/js/src/ds/LifoAlloc.h b/js/src/ds/LifoAlloc.h
-index c95bd87604..5c8c3fb717 100644
+index 4a4d12c2aa..1a01603663 100644
 --- a/js/src/ds/LifoAlloc.h
 +++ b/js/src/ds/LifoAlloc.h
-@@ -386,7 +386,7 @@ class SingleLinkedList {
+@@ -375,7 +375,7 @@ class SingleLinkedList {
    }
  };
  
@@ -269,10 +269,10 @@ index 0000000000..834deda8e0
 +  }
 +}
 diff --git a/js/src/jit/CodeGenerator.cpp b/js/src/jit/CodeGenerator.cpp
-index f2cd92db24..efca1e6f5c 100644
+index 2d929e1a24..9129b435f5 100644
 --- a/js/src/jit/CodeGenerator.cpp
 +++ b/js/src/jit/CodeGenerator.cpp
-@@ -14166,6 +14166,12 @@ static void ConcatInlineString(MacroAssembler& masm, Register lhs, Register rhs,
+@@ -14371,6 +14371,12 @@ static void ConcatInlineString(MacroAssembler& masm, Register lhs, Register rhs,
                                  ? JSThinInlineString::MAX_LENGTH_LATIN1
                                  : JSThinInlineString::MAX_LENGTH_TWO_BYTE;
  
@@ -285,7 +285,7 @@ index f2cd92db24..efca1e6f5c 100644
    // Given that for the lhs we know we're copying into the start of an inline
    // string then on 64-bit we know we're safe to write 16 bytes, regardless
    // of the actual length.
-@@ -14173,8 +14179,16 @@ static void ConcatInlineString(MacroAssembler& masm, Register lhs, Register rhs,
+@@ -14378,8 +14384,16 @@ static void ConcatInlineString(MacroAssembler& masm, Register lhs, Register rhs,
      masm.loadStringLength(lhs, temp1);
      masm.loadInlineStringCharsForStore(lhs, temp3);
  
@@ -1042,7 +1042,7 @@ index 56f68be56a..a10000a63b 100644
    DoubleCondition cond = b ? DoubleNotEqual : DoubleEqualOrUnordered;
    ma_b(cond, label);
 diff --git a/js/src/jit/ppc64/MacroAssembler-ppc64.cpp b/js/src/jit/ppc64/MacroAssembler-ppc64.cpp
-index 93e3df76a8..8b160eacb9 100644
+index ee7e873d03..78eb8d8cbe 100644
 --- a/js/src/jit/ppc64/MacroAssembler-ppc64.cpp
 +++ b/js/src/jit/ppc64/MacroAssembler-ppc64.cpp
 @@ -55,14 +55,14 @@ void MacroAssemblerPPC64Compat::loadInt32OrDouble(const Address& src,
@@ -1400,7 +1400,7 @@ index 93e3df76a8..8b160eacb9 100644
      } else {
        storeDouble(reg.asDouble(), dest);
      }
-@@ -1250,267 +1422,118 @@ void MacroAssembler::flexibleRemainderPtr(Register lhs, Register rhs,
+@@ -1261,267 +1433,118 @@ void MacroAssembler::flexibleRemainderPtr(Register lhs, Register rhs,
  // ===============================================================
  // Rounding helpers.
  
@@ -1723,7 +1723,7 @@ index 93e3df76a8..8b160eacb9 100644
  }
  
  // ===============================================================
-@@ -1524,12 +1547,12 @@ void MacroAssembler::copySignDouble(FloatRegister lhs, FloatRegister rhs,
+@@ -1535,12 +1558,12 @@ void MacroAssembler::copySignDouble(FloatRegister lhs, FloatRegister rhs,
                                      FloatRegister output) {
    // fcpsgn frt, fra, frb: copies sign of fra to magnitude of frb.
    // lhs = magnitude source, rhs = sign source.
@@ -1738,7 +1738,7 @@ index 93e3df76a8..8b160eacb9 100644
  }
  
  // ===============================================================
-@@ -1676,23 +1699,72 @@ void MacroAssembler::call(ImmWord imm) { call(ImmPtr((void*)imm.value)); }
+@@ -1687,23 +1710,72 @@ void MacroAssembler::call(ImmWord imm) { call(ImmPtr((void*)imm.value)); }
  void MacroAssembler::convertUInt64ToDouble(Register64 src, FloatRegister dest,
                                             Register temp) {
    MOZ_ASSERT(temp == Register::Invalid());
@@ -1820,7 +1820,7 @@ index 93e3df76a8..8b160eacb9 100644
  }
  
  void MacroAssembler::flexibleQuotient32(
-@@ -1945,7 +2017,7 @@ void MacroAssembler::wasmTruncateDoubleToInt32(FloatRegister input,
+@@ -1956,7 +2028,7 @@ void MacroAssembler::wasmTruncateDoubleToInt32(FloatRegister input,
    // Clear VXCVI (bit 23) before the conversion so we can detect overflow.
    as_mtfsb0(23);
    as_fctiwz(fpscratch, input);
@@ -1829,7 +1829,7 @@ index 93e3df76a8..8b160eacb9 100644
    as_extsw(output, output);
    // Move FPSCR field 5 (which contains VXCVI) to CR0.
    // If the conversion was invalid (NaN or out-of-range), VXCVI=1 → SO set.
-@@ -1964,7 +2036,7 @@ void MacroAssembler::wasmTruncateDoubleToUInt32(FloatRegister input,
+@@ -1975,7 +2047,7 @@ void MacroAssembler::wasmTruncateDoubleToUInt32(FloatRegister input,
    as_fcmpu(input, input);
    ma_b(DoubleUnordered, oolEntry);
    as_fctidz(fpscratch, input);
@@ -1838,7 +1838,7 @@ index 93e3df76a8..8b160eacb9 100644
    x_srdi(scratch, output, 32);
    as_extsw(output, output);
    as_cmpdi(scratch, 0);
-@@ -1978,7 +2050,7 @@ void MacroAssembler::wasmTruncateFloat32ToInt32(FloatRegister input,
+@@ -1989,7 +2061,7 @@ void MacroAssembler::wasmTruncateFloat32ToInt32(FloatRegister input,
    ScratchDoubleScope fpscratch(asMasm());
    as_mtfsb0(23);
    as_fctiwz(fpscratch, input);
@@ -1847,7 +1847,7 @@ index 93e3df76a8..8b160eacb9 100644
    as_extsw(output, output);
    as_mcrfs(cr0, 5);
    ma_b(SOBit, oolEntry);
-@@ -1994,7 +2066,7 @@ void MacroAssembler::wasmTruncateFloat32ToUInt32(FloatRegister input,
+@@ -2005,7 +2077,7 @@ void MacroAssembler::wasmTruncateFloat32ToUInt32(FloatRegister input,
    as_fcmpu(input, input);
    ma_b(DoubleUnordered, oolEntry);
    as_fctidz(fpscratch, input);
@@ -1856,7 +1856,7 @@ index 93e3df76a8..8b160eacb9 100644
    x_srdi(scratch, output, 32);
    as_extsw(output, output);
    as_cmpdi(scratch, 0);
-@@ -2008,7 +2080,7 @@ void MacroAssembler::wasmTruncateDoubleToInt64(
+@@ -2019,7 +2091,7 @@ void MacroAssembler::wasmTruncateDoubleToInt64(
    ScratchDoubleScope fpscratch(asMasm());
    as_mtfsb0(23);
    as_fctidz(fpscratch, input);
@@ -1865,7 +1865,7 @@ index 93e3df76a8..8b160eacb9 100644
    as_mcrfs(cr0, 5);
    ma_b(SOBit, oolEntry);
    if (isSaturating) {
-@@ -2023,7 +2095,7 @@ void MacroAssembler::wasmTruncateFloat32ToInt64(
+@@ -2034,7 +2106,7 @@ void MacroAssembler::wasmTruncateFloat32ToInt64(
    ScratchDoubleScope fpscratch(asMasm());
    as_mtfsb0(23);
    as_fctidz(fpscratch, input);
@@ -1874,7 +1874,7 @@ index 93e3df76a8..8b160eacb9 100644
    as_mcrfs(cr0, 5);
    ma_b(SOBit, oolEntry);
    if (isSaturating) {
-@@ -2037,8 +2109,43 @@ void MacroAssembler::wasmTruncateDoubleToUInt64(
+@@ -2048,8 +2120,43 @@ void MacroAssembler::wasmTruncateDoubleToUInt64(
    MOZ_ASSERT(tempDouble.isInvalid());
    ScratchDoubleScope fpscratch(asMasm());
    as_mtfsb0(23);
@@ -1920,7 +1920,7 @@ index 93e3df76a8..8b160eacb9 100644
    as_mcrfs(cr0, 5);
    ma_b(SOBit, oolEntry);
    if (isSaturating) {
-@@ -2052,8 +2159,43 @@ void MacroAssembler::wasmTruncateFloat32ToUInt64(
+@@ -2063,8 +2170,43 @@ void MacroAssembler::wasmTruncateFloat32ToUInt64(
    MOZ_ASSERT(tempFloat.isInvalid());
    ScratchDoubleScope fpscratch(asMasm());
    as_mtfsb0(23);
@@ -1966,7 +1966,7 @@ index 93e3df76a8..8b160eacb9 100644
    as_mcrfs(cr0, 5);
    ma_b(SOBit, oolEntry);
    if (isSaturating) {
-@@ -2123,6 +2265,36 @@ static void ComputeWasmAtomicAddress(MacroAssembler& masm, const BaseIndex& mem,
+@@ -2134,6 +2276,38 @@ static void ComputeWasmAtomicAddress(MacroAssembler& masm, const BaseIndex& mem,
    masm.computeEffectiveAddress(mem, dest);
  }
  
@@ -1984,15 +1984,17 @@ index 93e3df76a8..8b160eacb9 100644
 +// Pre-VSX (970/G5) sub-word atomics: lbarx/lharx/stbcx./sthcx. are ISA 2.06,
 +// so operate on the containing aligned word with lwarx/stwcx. and a shifted
 +// mask. Converts the byte EA in `mem` to the word EA in place, computes the
-+// sub-word's big-endian bit position into `shift`, and the shifted width
-+// mask into `mask`. Sub-word atomics are naturally aligned (JS typed arrays
-+// by construction, wasm by its alignment trap), so a halfword never
++// sub-word's bit position within the word into `shift`, and the shifted
++// width mask into `mask`. Sub-word atomics are naturally aligned (JS typed
++// arrays by construction, wasm by its alignment trap), so a halfword never
 +// straddles words.
 +static void SubwordAtomicPrologue970(MacroAssembler& masm, unsigned nbytes,
 +                                     Register mem, Register shift,
 +                                     Register mask) {
 +  masm.as_andi_rc(shift, mem, 3);
++#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
 +  masm.as_xori(shift, shift, nbytes == 1 ? 3 : 2);
++#endif
 +  masm.x_slwi(shift, shift, 3);
 +  masm.as_rldicr(mem, mem, 0, 61);
 +  masm.xs_li(mask, 0);
@@ -2003,7 +2005,7 @@ index 93e3df76a8..8b160eacb9 100644
  template <typename T>
  static FaultingCodeRange CompareExchange(MacroAssembler& masm,
                              const wasm::MemoryAccessDesc* access,
-@@ -2209,6 +2381,70 @@ static FaultingCodeRange CompareExchange(MacroAssembler& masm,
+@@ -2220,6 +2394,70 @@ static FaultingCodeRange CompareExchange(MacroAssembler& masm,
      return fcr;
    }
  
@@ -2074,7 +2076,7 @@ index 93e3df76a8..8b160eacb9 100644
    // Sub-word (1 or 2 byte) compare-exchange via native lbarx/lharx +
    // stbcx./sthcx. POWER7+ (well below our POWER8 baseline). Replaces the prior
    // round-down-to-word
-@@ -2432,6 +2668,53 @@ static FaultingCodeRange AtomicExchange(MacroAssembler& masm,
+@@ -2443,6 +2681,53 @@ static FaultingCodeRange AtomicExchange(MacroAssembler& masm,
      return fcr;
    }
  
@@ -2128,7 +2130,7 @@ index 93e3df76a8..8b160eacb9 100644
    // Sub-word exchange via native lbarx/lharx + stbcx./sthcx. (POWER7+).
    // valueTemp / offsetTemp / maskTemp are still allocated by the lowering but
    // unused here.
-@@ -2642,6 +2925,82 @@ static FaultingCodeRange AtomicFetchOp(MacroAssembler& masm,
+@@ -2653,6 +2938,82 @@ static FaultingCodeRange AtomicFetchOp(MacroAssembler& masm,
      return fcr;
    }
  
@@ -2211,7 +2213,7 @@ index 93e3df76a8..8b160eacb9 100644
    // Sub-word fetch-and-op via native lbarx/lharx + stbcx./sthcx. (POWER7+).
    // `output` holds the pre-op loaded value (returned to caller); `valueTemp`
    // is the post-op value we condition-store. stXcx. only stores low 8/16 bits
-@@ -2886,6 +3245,63 @@ static void AtomicEffectOp(MacroAssembler& masm,
+@@ -2897,6 +3258,63 @@ static void AtomicEffectOp(MacroAssembler& masm,
      return;
    }
  
@@ -2275,7 +2277,7 @@ index 93e3df76a8..8b160eacb9 100644
    // Sub-word effect-only op via native lbarx/lharx + stbcx./sthcx. (POWER7+).
    // No output to return; scratch2 holds the load+op+store value.
    // valueTemp / offsetTemp / maskTemp are still allocated by the lowering but
-@@ -3444,7 +3860,7 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadImpl(
+@@ -3455,7 +3873,7 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadImpl(
            UseScratchRegisterScope temps(asMasm());
            Register tmp = temps.Acquire();
            as_ldbrx(tmp, memoryBase, ptr);
@@ -2284,7 +2286,7 @@ index 93e3df76a8..8b160eacb9 100644
          }
  #endif
          if (access.isZeroExtendSimd128Load()) {
-@@ -3485,8 +3901,12 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadImpl(
+@@ -3496,8 +3914,12 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadImpl(
          // then move into the FPR (matches what lfdx would place in dw0).
          UseScratchRegisterScope temps(asMasm());
          Register tmp = temps.Acquire();
@@ -2299,7 +2301,7 @@ index 93e3df76a8..8b160eacb9 100644
  #else
          as_lfdx(output.fpu(), memoryBase, ptr);
  #endif
-@@ -3511,7 +3931,7 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadImpl(
+@@ -3522,7 +3944,7 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadImpl(
            // POWER8: mtvsrd puts value in BE dw0 low 32 bits.
            // xxpermdi(dest, zero, scratch, 0) = {zero[dw0], scratch[dw0]}
            // in BE, placing the value in LE word 0 with the rest zero.
@@ -2308,7 +2310,7 @@ index 93e3df76a8..8b160eacb9 100644
            as_xxpermdi(output.fpu(), output.fpu(), ScratchSimd128Reg, 0);
          }
        } else {
-@@ -3525,9 +3945,16 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadImpl(
+@@ -3536,9 +3958,16 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadImpl(
          UseScratchRegisterScope temps(asMasm());
          Register tmp = temps.Acquire();
          as_lwbrx(tmp, memoryBase, ptr);
@@ -2328,7 +2330,7 @@ index 93e3df76a8..8b160eacb9 100644
  #else
          as_lfsx(output.fpu(), memoryBase, ptr);
  #endif
-@@ -3602,6 +4029,10 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmStoreImpl(
+@@ -3613,6 +4042,10 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmStoreImpl(
    if (access.type() == Scalar::Simd128) {
      deferTrapSite = true;
    }
@@ -2339,7 +2341,7 @@ index 93e3df76a8..8b160eacb9 100644
  #endif
    FaultingCodeRange fcr;
    if (!deferTrapSite) {
-@@ -3633,7 +4064,13 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmStoreImpl(
+@@ -3644,7 +4077,13 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmStoreImpl(
        break;
      case Scalar::Int64:
  #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
@@ -2354,7 +2356,7 @@ index 93e3df76a8..8b160eacb9 100644
  #else
        as_stdx(value.gpr(), memoryBase, ptr);
  #endif
-@@ -3645,10 +4082,14 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmStoreImpl(
+@@ -3656,10 +4095,14 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmStoreImpl(
        // byte-reversed. Record the trap site at the faulting stdbrx.
        UseScratchRegisterScope temps(asMasm());
        Register tmp = temps.Acquire();
@@ -2371,7 +2373,7 @@ index 93e3df76a8..8b160eacb9 100644
      }
  #else
        as_stfdx(value.fpu(), memoryBase, ptr);
-@@ -3770,7 +4211,11 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadI64Impl(
+@@ -3781,7 +4224,11 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmLoadI64Impl(
        break;
      case Scalar::Int64:
  #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
@@ -2384,7 +2386,7 @@ index 93e3df76a8..8b160eacb9 100644
  #else
        as_ldx(output.reg, memoryBase, ptr);
  #endif
-@@ -3830,7 +4275,13 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmStoreI64Impl(
+@@ -3841,7 +4288,13 @@ FaultingCodeRange MacroAssemblerPPC64Compat::wasmStoreI64Impl(
        break;
      case Scalar::Int64:
  #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
@@ -2400,7 +2402,7 @@ index 93e3df76a8..8b160eacb9 100644
        as_stdx(value.reg, memoryBase, ptr);
  #endif
 diff --git a/js/src/jit/ppc64/MacroAssembler-ppc64.h b/js/src/jit/ppc64/MacroAssembler-ppc64.h
-index 83ecf6eb6b..17c6de498f 100644
+index e2e3cf6aae..5bdcd544cd 100644
 --- a/js/src/jit/ppc64/MacroAssembler-ppc64.h
 +++ b/js/src/jit/ppc64/MacroAssembler-ppc64.h
 @@ -176,7 +176,7 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
@@ -2681,7 +2683,7 @@ index 83ecf6eb6b..17c6de498f 100644
    }
  
    void ma_add32TestCarry(Condition cond, Register rd, Register rs, Imm32 imm,
-@@ -1144,7 +1322,7 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
+@@ -1145,7 +1323,7 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
    }
  
    void boxDouble(FloatRegister src, const ValueOperand& dest, FloatRegister) {
@@ -2690,7 +2692,7 @@ index 83ecf6eb6b..17c6de498f 100644
    }
    void boxNonDouble(JSValueType type, Register src, const ValueOperand& dest) {
      boxValue(type, src, dest.valueReg());
-@@ -1171,7 +1349,7 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
+@@ -1172,7 +1350,7 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
      load32(valuePayload(src), dest);
    }
    void unboxDouble(const ValueOperand& operand, FloatRegister dest) {
@@ -2699,7 +2701,7 @@ index 83ecf6eb6b..17c6de498f 100644
    }
    void unboxDouble(const Address& src, FloatRegister dest) {
      loadDouble(src, dest);
-@@ -1708,7 +1886,7 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
+@@ -1709,7 +1887,7 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
    // `inhibitPools_ == 0`). The POWER8 inline path is unaffected.
    void loadConstantDouble(double dp, FloatRegister dest) {
      if (mozilla::IsPositiveZero(dp)) {
@@ -2708,7 +2710,7 @@ index 83ecf6eb6b..17c6de498f 100644
        return;
      }
      if (HasPOWER9()) {
-@@ -1723,11 +1901,11 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
+@@ -1724,11 +1902,11 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
      } u;
      u.d = dp;
      movePtr(ImmWord(u.u), scratch);
@@ -2722,7 +2724,7 @@ index 83ecf6eb6b..17c6de498f 100644
        return;
      }
      if (HasPOWER9()) {
-@@ -1742,9 +1920,14 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
+@@ -1743,9 +1921,14 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
      } u;
      u.f = f;
      movePtr(ImmWord(u.u), scratch);
@@ -2740,7 +2742,7 @@ index 83ecf6eb6b..17c6de498f 100644
    }
  
    void notBoolean(const ValueOperand& val) {
-@@ -2084,7 +2267,17 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
+@@ -2085,7 +2268,17 @@ class MacroAssemblerPPC64Compat : public MacroAssemblerPPC64 {
  
    inline void incrementInt32Value(const Address& addr);
  

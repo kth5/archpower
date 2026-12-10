@@ -1,4 +1,4 @@
-From 246a8868fd7fd917d34e50f6d073daa4760082a0 Mon Sep 17 00:00:00 2001
+From 1cac9a8b05cd05bfcad179e879e4c4c9ba9dc4ac Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Trung=20L=C3=AA?= <8@tle.id.au>
 Date: Fri, 12 Jun 2026 16:02:28 +1000
 Subject: [PATCH 04/30] Add PPC64LE JIT backend
@@ -91,8 +91,8 @@ Assisted-by: Claude Fable 5 <noreply@anthropic.com>
  js/src/jit/ppc64/Lowering-ppc64.cpp           | 1297 +++
  js/src/jit/ppc64/Lowering-ppc64.h             |  105 +
  js/src/jit/ppc64/MacroAssembler-ppc64-inl.h   | 6295 ++++++++++++++
- js/src/jit/ppc64/MacroAssembler-ppc64.cpp     | 3437 ++++++++
- js/src/jit/ppc64/MacroAssembler-ppc64.h       | 2147 +++++
+ js/src/jit/ppc64/MacroAssembler-ppc64.cpp     | 3448 ++++++++
+ js/src/jit/ppc64/MacroAssembler-ppc64.h       | 2148 +++++
  js/src/jit/ppc64/MoveEmitter-ppc64.cpp        |  355 +
  js/src/jit/ppc64/MoveEmitter-ppc64.h          |   59 +
  js/src/jit/ppc64/SharedICHelpers-ppc64-inl.h  |   83 +
@@ -140,7 +140,7 @@ Assisted-by: Claude Fable 5 <noreply@anthropic.com>
  memory/gtest/TestJemalloc.cpp                 |   18 +
  mfbt/Assertions.h                             |    5 +
  .../check_macroassembler_style.py             |    2 +
- 122 files changed, 35912 insertions(+), 444 deletions(-)
+ 122 files changed, 35924 insertions(+), 444 deletions(-)
  create mode 100644 js/src/jit-test/tests/baseline/branch8-16-immediate-width.js
  create mode 100644 js/src/jit-test/tests/ion/div-mod-by-constant-values.js
  create mode 100644 js/src/jit-test/tests/ion/math-round-small-positive-stays-in-ion.js
@@ -182,7 +182,7 @@ Assisted-by: Claude Fable 5 <noreply@anthropic.com>
  create mode 100644 js/src/jit/ppc64/Trampoline-ppc64.cpp
 
 diff --git a/js/moz.configure b/js/moz.configure
-index c7778eed94..f19fddc600 100644
+index 75a72abeb0..2f9eca2390 100644
 --- a/js/moz.configure
 +++ b/js/moz.configure
 @@ -207,6 +207,7 @@ def jit_default(target, enable_portable_baseline_interp):
@@ -251,7 +251,7 @@ index c7778eed94..f19fddc600 100644
  set_define("JS_CODEGEN_RISCV64", jit_codegen.riscv64)
  set_define("JS_CODEGEN_X86", jit_codegen.x86)
  set_define("JS_CODEGEN_X64", jit_codegen.x64)
-@@ -712,7 +719,7 @@ def default_wasm_jspi(
+@@ -741,7 +748,7 @@ def default_wasm_jspi(
          return
  
      if simulator:
@@ -260,7 +260,7 @@ index c7778eed94..f19fddc600 100644
  
      if target.cpu in (
          "x86_64",
-@@ -721,6 +728,7 @@ def default_wasm_jspi(
+@@ -750,6 +757,7 @@ def default_wasm_jspi(
          "arm",
          "loongarch64",
          "mips64",
@@ -268,7 +268,7 @@ index c7778eed94..f19fddc600 100644
          "riscv64",
      ):
          return True
-@@ -752,10 +760,11 @@ def wasm_jspi(value, jit_enabled, simulator, no_experimental, target):
+@@ -781,10 +789,11 @@ def wasm_jspi(value, jit_enabled, simulator, no_experimental, target):
          "arm",
          "loong64",
          "mips64",
@@ -281,7 +281,7 @@ index c7778eed94..f19fddc600 100644
          )
  
      if target.cpu in (
-@@ -765,12 +774,13 @@ def wasm_jspi(value, jit_enabled, simulator, no_experimental, target):
+@@ -794,12 +803,13 @@ def wasm_jspi(value, jit_enabled, simulator, no_experimental, target):
          "arm",
          "loongarch64",
          "mips64",
@@ -296,7 +296,7 @@ index c7778eed94..f19fddc600 100644
      )
  
  
-@@ -803,10 +813,10 @@ def default_jit_simd(jit_enabled, simulator, target):
+@@ -832,10 +842,10 @@ def default_jit_simd(jit_enabled, simulator, target):
      if not jit_enabled:
          return
  
@@ -309,7 +309,7 @@ index c7778eed94..f19fddc600 100644
          return True
  
  
-@@ -830,14 +840,14 @@ def jit_simd(value, jit_enabled, simulator, target):
+@@ -859,14 +869,14 @@ def jit_simd(value, jit_enabled, simulator, target):
      if not jit_enabled:
          die("--enable-jit-simd requires --enable-jit")
  
@@ -329,7 +329,7 @@ index c7778eed94..f19fddc600 100644
  
  
 diff --git a/js/src/builtin/TestingFunctions.cpp b/js/src/builtin/TestingFunctions.cpp
-index 6f275cb5b0..23f4252ca2 100644
+index 4915173aaa..fc62e4169b 100644
 --- a/js/src/builtin/TestingFunctions.cpp
 +++ b/js/src/builtin/TestingFunctions.cpp
 @@ -440,6 +440,15 @@ static bool GetBuildConfiguration(JSContext* cx, unsigned argc, Value* vp) {
@@ -1827,10 +1827,10 @@ index 8da141e8ac..965bfcc542 100644
    regs.take(ICStubReg);
  
 diff --git a/js/src/jit/CacheIRCompiler.cpp b/js/src/jit/CacheIRCompiler.cpp
-index 3d7fab5dc8..3e3b794660 100644
+index 8535b87536..a4055f0d05 100644
 --- a/js/src/jit/CacheIRCompiler.cpp
 +++ b/js/src/jit/CacheIRCompiler.cpp
-@@ -10320,6 +10320,14 @@ bool CacheIRCompiler::emitConcatStringsResult(StringOperandId lhsId,
+@@ -10328,6 +10328,14 @@ bool CacheIRCompiler::emitConcatStringsResult(StringOperandId lhsId,
      liveRegs.add(ICTailCallReg);
  #endif
      liveRegs.takeUnchecked(output.valueReg());
@@ -1845,7 +1845,7 @@ index 3d7fab5dc8..3e3b794660 100644
      masm.PushRegsInMask(liveRegs);
  
      // The stub expects lhs in CallTempReg0 and rhs in CallTempReg1.
-@@ -10340,11 +10348,19 @@ bool CacheIRCompiler::emitConcatStringsResult(StringOperandId lhsId,
+@@ -10348,11 +10356,19 @@ bool CacheIRCompiler::emitConcatStringsResult(StringOperandId lhsId,
      masm.branchTestPtr(Assembler::Zero, CallTempReg5, CallTempReg5, &vmCall);
      masm.tagValue(JSVAL_TYPE_STRING, CallTempReg5, output.valueReg());
      masm.PopRegsInMask(liveRegs);
@@ -1866,10 +1866,10 @@ index 3d7fab5dc8..3e3b794660 100644
  
    {
 diff --git a/js/src/jit/CodeGenerator.cpp b/js/src/jit/CodeGenerator.cpp
-index 99401f04bf..aecce64861 100644
+index 6961c0f593..04e10d1067 100644
 --- a/js/src/jit/CodeGenerator.cpp
 +++ b/js/src/jit/CodeGenerator.cpp
-@@ -2615,6 +2615,12 @@ static bool PrepareAndExecuteRegExp(MacroAssembler& masm, Register regexp,
+@@ -2616,6 +2616,12 @@ static bool PrepareAndExecuteRegExp(MacroAssembler& masm, Register regexp,
    masm.computeEffectiveAddress(Address(FramePointer, ioOffset), temp2);
    masm.PushRegsInMask(volatileRegs);
    masm.setupUnalignedABICall(temp3);
@@ -2102,7 +2102,7 @@ index 04be10d1de..815427ec67 100644
 +
      generate_header(c_out, "jit_ABIFunctionTypeGenerated_h", contents)
 diff --git a/js/src/jit/JitContext.cpp b/js/src/jit/JitContext.cpp
-index 53c41a32c0..fa41babc58 100644
+index e1dd713cbc..2bfca5faf9 100644
 --- a/js/src/jit/JitContext.cpp
 +++ b/js/src/jit/JitContext.cpp
 @@ -129,6 +129,10 @@ bool jit::InitializeJit() {
@@ -2117,10 +2117,10 @@ index 53c41a32c0..fa41babc58 100644
    MOZ_ASSERT(js::jit::CPUFlagsHaveBeenComputed());
  #endif
 diff --git a/js/src/jit/JitFrames.cpp b/js/src/jit/JitFrames.cpp
-index 8ab99ae1c7..1837ca043c 100644
+index e47bbff038..b3d4fff159 100644
 --- a/js/src/jit/JitFrames.cpp
 +++ b/js/src/jit/JitFrames.cpp
-@@ -1922,7 +1922,11 @@ Value SnapshotIterator::allocationValue(const RValueAllocation& alloc,
+@@ -1930,7 +1930,11 @@ Value SnapshotIterator::allocationValue(const RValueAllocation& alloc,
        return DoubleValue(fromRegister<double>(alloc.fpuReg()));
  
      case RValueAllocation::FLOAT32_REG:
@@ -2132,7 +2132,7 @@ index 8ab99ae1c7..1837ca043c 100644
  
      case RValueAllocation::FLOAT32_STACK:
        return DoubleValue(ReadFrameFloat32Slot(fp_, alloc.stackOffset()));
-@@ -2729,7 +2733,12 @@ uintptr_t MachineState::read(Register reg) const {
+@@ -2749,7 +2753,12 @@ uintptr_t MachineState::read(Register reg) const {
  
  template <typename T>
  T MachineState::read(FloatRegister reg) const {
@@ -2495,7 +2495,7 @@ index 061bf978d2..2a49ded9c9 100644
  #endif
    static const uint32_t INVALID_OFFSET = 0x7fffffff;  // UINT31_MAX.
 diff --git a/js/src/jit/Lowering.cpp b/js/src/jit/Lowering.cpp
-index f5cb73fc4a..a574e49cb6 100644
+index e5781e58db..e797ecc4ab 100644
 --- a/js/src/jit/Lowering.cpp
 +++ b/js/src/jit/Lowering.cpp
 @@ -1197,7 +1197,8 @@ void LIRGenerator::visitTest(MTest* test) {
@@ -2522,7 +2522,7 @@ index 8ff566d433..db178e5575 100644
  #  include "jit/wasm32/Lowering-wasm32.h"
  #elif defined(JS_CODEGEN_NONE)
 diff --git a/js/src/jit/MacroAssembler-inl.h b/js/src/jit/MacroAssembler-inl.h
-index b6aafddf13..7619d26080 100644
+index 2dfe64f1e3..3c71712d3f 100644
 --- a/js/src/jit/MacroAssembler-inl.h
 +++ b/js/src/jit/MacroAssembler-inl.h
 @@ -41,6 +41,8 @@
@@ -2535,10 +2535,10 @@ index b6aafddf13..7619d26080 100644
  #  include "jit/wasm32/MacroAssembler-wasm32-inl.h"
  #elif !defined(JS_CODEGEN_NONE)
 diff --git a/js/src/jit/MacroAssembler.cpp b/js/src/jit/MacroAssembler.cpp
-index 2afd0b0e6f..a4448072b4 100644
+index f50893660b..1e68341851 100644
 --- a/js/src/jit/MacroAssembler.cpp
 +++ b/js/src/jit/MacroAssembler.cpp
-@@ -6294,6 +6294,11 @@ uint8_t MacroAssembler::getByteAtOffset(size_t offset) const {
+@@ -6293,6 +6293,11 @@ uint8_t MacroAssembler::getByteAtOffset(size_t offset) const {
    Instruction* ii = const_cast<MacroAssembler&>(*this).editSrc(
        BufferOffset(offset & ~size_t(3)));
    return ((uint8_t*)ii)[offset & 3];
@@ -2550,7 +2550,7 @@ index 2afd0b0e6f..a4448072b4 100644
  #elif defined(JS_CODEGEN_NONE)
    MOZ_CRASH();
  #else
-@@ -6395,7 +6400,7 @@ static void MoveDataBlock(MacroAssembler& masm, Register base, int32_t from,
+@@ -6394,7 +6399,7 @@ static void MoveDataBlock(MacroAssembler& masm, Register base, int32_t from,
    static constexpr Register scratch = ABINonArgReg0;
    masm.push(scratch);
  #elif defined(JS_CODEGEN_MIPS64) || defined(JS_CODEGEN_LOONG64) || \
@@ -2559,7 +2559,7 @@ index 2afd0b0e6f..a4448072b4 100644
    UseScratchRegisterScope temps(masm);
    Register scratch = temps.Acquire();
  #elif !defined(JS_CODEGEN_NONE)
-@@ -6594,6 +6599,12 @@ static void CollapseWasmFrameFast(MacroAssembler& masm,
+@@ -6593,6 +6598,12 @@ static void CollapseWasmFrameFast(MacroAssembler& masm,
  
  #ifdef JS_USE_LINK_REGISTER
    // RA is already in its place, just move stack.
@@ -2572,7 +2572,7 @@ index 2afd0b0e6f..a4448072b4 100644
    masm.addToStackPtr(Imm32(framePushedAtStart + newArgDest));
  #else
    // Push RA to new frame: store RA, restore temp, and move stack.
-@@ -6742,6 +6753,12 @@ static void CollapseWasmFrameSlow(MacroAssembler& masm,
+@@ -6741,6 +6752,12 @@ static void CollapseWasmFrameSlow(MacroAssembler& masm,
  #ifdef JS_USE_LINK_REGISTER
    masm.freeStack(reserved);
    // RA is already in its place, just move stack.
@@ -2585,7 +2585,7 @@ index 2afd0b0e6f..a4448072b4 100644
    masm.addToStackPtr(Imm32(framePushedAtStart + newArgDest));
  #else
    // Push RA to new frame: store RA, restore temp, and move stack.
-@@ -8817,7 +8834,7 @@ void MacroAssembler::debugAssertCanonicalInt32(Register r) {
+@@ -8832,7 +8849,7 @@ void MacroAssembler::debugAssertCanonicalInt32(Register r) {
      breakpoint();
      bind(&ok);
  #    elif defined(JS_CODEGEN_MIPS64) || defined(JS_CODEGEN_LOONG64) || \
@@ -2594,7 +2594,7 @@ index 2afd0b0e6f..a4448072b4 100644
      Label ok;
      UseScratchRegisterScope temps(*this);
      Register scratch = temps.Acquire();
-@@ -10853,6 +10870,15 @@ void MacroAssembler::orderedHashTableLookup(Register setOrMapObj,
+@@ -10868,6 +10885,15 @@ void MacroAssembler::orderedHashTableLookup(Register setOrMapObj,
    unboxInt32(Address(setOrMapObj, TableObject::offsetOfLiveCount()), temp1);
    branchTest32(Assembler::Zero, temp1, temp1, &notFound);
  
@@ -2611,7 +2611,7 @@ index 2afd0b0e6f..a4448072b4 100644
    PushRegsInMask(LiveRegisterSet(RegisterSet::Volatile()));
  
 diff --git a/js/src/jit/MacroAssembler.h b/js/src/jit/MacroAssembler.h
-index 1c3e79e771..f10ac96cae 100644
+index fd60dddca7..88eefaa8a4 100644
 --- a/js/src/jit/MacroAssembler.h
 +++ b/js/src/jit/MacroAssembler.h
 @@ -23,6 +23,8 @@
@@ -2696,7 +2696,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // Useful for dealing with two-valued returns.
    void moveRegPair(Register src0, Register src1, Register dst0, Register dst1,
-@@ -661,7 +672,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -678,7 +689,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
    CodeOffset farJumpWithPatch() PER_SHARED_ARCH;
    void patchFarJump(CodeOffset farJump, uint32_t targetOffset) PER_SHARED_ARCH;
    static void patchFarJump(uint8_t* farJump, uint8_t* target)
@@ -2705,7 +2705,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // Emit a nop that can be patched to and from a nop and a call with int32
    // relative displacement.
-@@ -687,9 +698,9 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -709,9 +720,9 @@ class MacroAssembler : public MacroAssemblerSpecific {
    // target behaviour is only provided for `n` in the range 0 .. 2^31-1
    // inclusive.
    CodeOffset move32WithPatch(Register dest)
@@ -2717,7 +2717,7 @@ index 1c3e79e771..f10ac96cae 100644
  
   public:
    // ===============================================================
-@@ -1211,13 +1222,13 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -1234,13 +1245,13 @@ class MacroAssembler : public MacroAssemblerSpecific {
    inline void mulPtr(ImmWord rhs, Register srcDest) PER_ARCH;
  
    inline void mul64(const Register64& rhs, const Register64& srcDest)
@@ -2733,7 +2733,7 @@ index 1c3e79e771..f10ac96cae 100644
    inline void mul64(const Register64& src, const Register64& dest,
                      const Register temp) PER_ARCH;
    inline void mul64(const Register64& src1, const Register64& src2,
-@@ -1239,11 +1250,11 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -1262,11 +1273,11 @@ class MacroAssembler : public MacroAssemblerSpecific {
    // On ARM, the chip must have hardware division instructions.
    inline void quotient32(Register lhs, Register rhs, Register dest,
                           bool isUnsigned)
@@ -2747,7 +2747,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // As above, but lhs and dest must be eax and tempEdx must be edx.
    inline void quotient32(Register lhs, Register rhs, Register dest,
-@@ -1256,11 +1267,11 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -1279,11 +1290,11 @@ class MacroAssembler : public MacroAssemblerSpecific {
    // On ARM, the chip must have hardware division instructions.
    inline void remainder32(Register lhs, Register rhs, Register dest,
                            bool isUnsigned)
@@ -2761,7 +2761,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // As above, but lhs and dest must be eax and tempEdx must be edx.
    inline void remainder32(Register lhs, Register rhs, Register dest,
-@@ -2169,7 +2180,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -2192,7 +2203,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
    template <typename T>
    void branchValueIsNurseryCellImpl(Condition cond, const T& value,
                                      Register temp, Label* label)
@@ -2770,7 +2770,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    template <typename T>
    inline void branchTestUndefinedImpl(Condition cond, const T& t, Label* label)
-@@ -2337,7 +2348,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -2360,7 +2371,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
    // from all the other registers, on all supported targets.
    inline void wasmAddSubI128HI64(Register lhsLo, Register lhsHi, Register rhsLo,
                                   Register rhsHi, Register output, bool isAdd)
@@ -2779,7 +2779,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // Produces the top 64 bits of the 128-bit value `lhs *widen rhs`.  Only used
    // on 64-bit targets.  On x64, `lhs` must be RAX, `rhs` must be RDX, and all
-@@ -2350,7 +2361,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -2373,7 +2384,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
    // what the registers may be.
    inline void wasmMulI64WideHI64(Register lhs, Register rhs, Register output,
                                   bool isSigned)
@@ -2788,7 +2788,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // ========================================================================
    // Canonicalization primitives.
-@@ -2449,72 +2460,72 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -2475,72 +2486,72 @@ class MacroAssembler : public MacroAssemblerSpecific {
    // Moves
  
    inline void moveSimd128(FloatRegister src, FloatRegister dest)
@@ -2877,7 +2877,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // Replace lane value
  
-@@ -2523,21 +2534,21 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -2549,21 +2560,21 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void replaceLaneInt8x16(unsigned lane, Register rhs,
                                   FloatRegister lhsDest)
@@ -2902,7 +2902,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void replaceLaneInt64x2(unsigned lane, FloatRegister lhs,
                                   Register64 rhs, FloatRegister dest)
-@@ -2545,7 +2556,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -2571,7 +2582,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void replaceLaneInt64x2(unsigned lane, Register64 rhs,
                                   FloatRegister lhsDest)
@@ -2911,7 +2911,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void replaceLaneFloat32x4(unsigned lane, FloatRegister lhs,
                                     FloatRegister rhs, FloatRegister dest)
-@@ -2553,7 +2564,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -2579,7 +2590,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void replaceLaneFloat32x4(unsigned lane, FloatRegister rhs,
                                     FloatRegister lhsDest)
@@ -2920,7 +2920,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void replaceLaneFloat64x2(unsigned lane, FloatRegister lhs,
                                     FloatRegister rhs, FloatRegister dest)
-@@ -2561,7 +2572,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -2587,7 +2598,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void replaceLaneFloat64x2(unsigned lane, FloatRegister rhs,
                                     FloatRegister lhsDest)
@@ -2929,7 +2929,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // Shuffle - blend and permute with immediate indices, and its many
    // specializations.  Lane values other than those mentioned are illegal.
-@@ -2569,11 +2580,11 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -2595,11 +2606,11 @@ class MacroAssembler : public MacroAssemblerSpecific {
    // lane values 0..31
    inline void shuffleInt8x16(const uint8_t lanes[16], FloatRegister rhs,
                               FloatRegister lhsDest)
@@ -2943,7 +2943,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // Lane values must be 0 (select from lhs) or FF (select from rhs).
    // The behavior is undefined for lane values that are neither 0 nor FF.
-@@ -2600,39 +2611,39 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -2626,39 +2637,39 @@ class MacroAssembler : public MacroAssemblerSpecific {
    // The implementation works effectively for I8x16, I16x8, I32x4, and I64x2.
    inline void laneSelectSimd128(FloatRegister mask, FloatRegister lhs,
                                  FloatRegister rhs, FloatRegister dest)
@@ -2992,7 +2992,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // Permute - permute with immediate indices.
  
-@@ -2643,7 +2654,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -2669,7 +2680,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    // lane values 0..7
    inline void permuteInt16x8(const uint16_t lanes[8], FloatRegister src,
@@ -3001,7 +3001,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // lane values 0..3 [sic].
    inline void permuteHighInt16x8(const uint16_t lanes[4], FloatRegister src,
-@@ -2662,85 +2673,85 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -2688,85 +2699,85 @@ class MacroAssembler : public MacroAssemblerSpecific {
    //   low_16_bytes_of((lhs ++ rhs) >> shift*8), shift must be < 16
    inline void concatAndRightShiftSimd128(FloatRegister lhs, FloatRegister rhs,
                                           FloatRegister dest, uint32_t shift)
@@ -3106,7 +3106,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void addInt64x2(FloatRegister lhs, const SimdConstant& rhs,
                           FloatRegister dest) DEFINED_ON(x86_shared);
-@@ -2749,14 +2760,14 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -2775,14 +2786,14 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void subInt8x16(FloatRegister lhs, FloatRegister rhs,
                           FloatRegister dest)
@@ -3123,7 +3123,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void subInt16x8(FloatRegister lhs, const SimdConstant& rhs,
                           FloatRegister dest) DEFINED_ON(x86_shared);
-@@ -2766,27 +2777,27 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -2792,27 +2803,27 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void subInt32x4(FloatRegister lhs, FloatRegister rhs,
                           FloatRegister dest)
@@ -3155,7 +3155,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void mulInt32x4(FloatRegister lhs, const SimdConstant& rhs,
                           FloatRegister dest) DEFINED_ON(x86_shared);
-@@ -2802,7 +2813,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -2828,7 +2839,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void mulInt64x2(FloatRegister lhs, FloatRegister rhs,
                           FloatRegister dest, FloatRegister temp1,
@@ -3164,7 +3164,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void mulInt64x2(FloatRegister lhs, FloatRegister rhs,
                           FloatRegister dest) DEFINED_ON(loong64);
-@@ -2811,96 +2822,96 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -2837,96 +2848,96 @@ class MacroAssembler : public MacroAssemblerSpecific {
    // the output lanes are twice as wide.
    inline void extMulLowInt8x16(FloatRegister lhs, FloatRegister rhs,
                                 FloatRegister dest)
@@ -3282,7 +3282,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void unsignedAddSatInt16x8(FloatRegister lhs, const SimdConstant& rhs,
                                      FloatRegister dest) DEFINED_ON(x86_shared);
-@@ -2909,28 +2920,28 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -2935,28 +2946,28 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void subSatInt8x16(FloatRegister lhs, FloatRegister rhs,
                              FloatRegister dest)
@@ -3315,7 +3315,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void unsignedSubSatInt16x8(FloatRegister lhs, const SimdConstant& rhs,
                                      FloatRegister dest) DEFINED_ON(x86_shared);
-@@ -2939,42 +2950,42 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -2965,42 +2976,42 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void minInt8x16(FloatRegister lhs, FloatRegister rhs,
                           FloatRegister dest)
@@ -3364,7 +3364,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void unsignedMinInt32x4(FloatRegister lhs, const SimdConstant& rhs,
                                   FloatRegister dest) DEFINED_ON(x86_shared);
-@@ -2983,42 +2994,42 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3009,42 +3020,42 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void maxInt8x16(FloatRegister lhs, FloatRegister rhs,
                           FloatRegister dest)
@@ -3413,7 +3413,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void unsignedMaxInt32x4(FloatRegister lhs, const SimdConstant& rhs,
                                   FloatRegister dest) DEFINED_ON(x86_shared);
-@@ -3027,25 +3038,25 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3053,25 +3064,25 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void unsignedAverageInt8x16(FloatRegister lhs, FloatRegister rhs,
                                       FloatRegister dest)
@@ -3445,7 +3445,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // Left shift by scalar. Immediates and variable shifts must have been
    // masked; shifts of zero will work but may or may not generate code.
-@@ -3054,41 +3065,41 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3080,41 +3091,41 @@ class MacroAssembler : public MacroAssemblerSpecific {
                                 FloatRegister temp) DEFINED_ON(x86_shared);
  
    inline void leftShiftInt8x16(FloatRegister lhs, Register rhs,
@@ -3495,7 +3495,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // Right shift by scalar. Immediates and variable shifts must have been
    // masked; shifts of zero will work but may or may not generate code.
-@@ -3097,11 +3108,11 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3123,11 +3134,11 @@ class MacroAssembler : public MacroAssemblerSpecific {
                                  FloatRegister temp) DEFINED_ON(x86_shared);
  
    inline void rightShiftInt8x16(FloatRegister lhs, Register rhs,
@@ -3509,7 +3509,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void unsignedRightShiftInt8x16(Register rhs, FloatRegister lhsDest,
                                          FloatRegister temp)
-@@ -3109,74 +3120,74 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3135,74 +3146,74 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void unsignedRightShiftInt8x16(FloatRegister lhs, Register rhs,
                                          FloatRegister dest)
@@ -3598,7 +3598,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // Sign replication operation
  
-@@ -3195,48 +3206,48 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3221,48 +3232,48 @@ class MacroAssembler : public MacroAssemblerSpecific {
    // Bitwise and, or, xor, not
  
    inline void bitwiseAndSimd128(FloatRegister rhs, FloatRegister lhsDest)
@@ -3656,7 +3656,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void bitwiseNotAndSimd128(FloatRegister lhs, FloatRegister rhs,
                                     FloatRegister lhsDest)
-@@ -3250,34 +3261,34 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3276,34 +3287,34 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void bitwiseSelectSimd128(FloatRegister onTrue, FloatRegister onFalse,
                                     FloatRegister maskDest)
@@ -3699,7 +3699,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // Bitmask, ie extract and compress high bits of all lanes
  
-@@ -3285,31 +3296,31 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3311,31 +3322,31 @@ class MacroAssembler : public MacroAssemblerSpecific {
        DEFINED_ON(x86_shared, loong64);
  
    inline void bitmaskInt8x16(FloatRegister src, Register dest,
@@ -3736,7 +3736,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // On x86_shared, limited to !=, ==, <=, >
    inline void compareInt8x16(Assembler::Condition cond, FloatRegister lhs,
-@@ -3319,15 +3330,15 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3345,15 +3356,15 @@ class MacroAssembler : public MacroAssemblerSpecific {
    // On arm64, use any integer comparison condition.
    inline void compareInt8x16(Assembler::Condition cond, FloatRegister lhs,
                               FloatRegister rhs, FloatRegister dest)
@@ -3755,7 +3755,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // On x86_shared, limited to !=, ==, <=, >
    inline void compareInt16x8(Assembler::Condition cond, FloatRegister lhs,
-@@ -3337,7 +3348,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3363,7 +3374,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
    // On x86_shared, limited to !=, ==, <=, >
    inline void compareInt32x4(Assembler::Condition cond, FloatRegister rhs,
                               FloatRegister lhsDest)
@@ -3764,7 +3764,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void compareInt32x4(Assembler::Condition cond, FloatRegister lhs,
                               const SimdConstant& rhs, FloatRegister dest)
-@@ -3346,7 +3357,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3372,7 +3383,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
    // On arm64, use any integer comparison condition.
    inline void compareInt32x4(Assembler::Condition cond, FloatRegister lhs,
                               FloatRegister rhs, FloatRegister dest)
@@ -3773,7 +3773,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void compareForEqualityInt64x2(Assembler::Condition cond,
                                          FloatRegister lhs, FloatRegister rhs,
-@@ -3360,11 +3371,11 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3386,11 +3397,11 @@ class MacroAssembler : public MacroAssemblerSpecific {
        DEFINED_ON(x86_shared);
  
    inline void compareInt64x2(Assembler::Condition cond, FloatRegister rhs,
@@ -3787,7 +3787,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void compareInt64x2(Assembler::Condition cond, FloatRegister lhs,
                               const SimdConstant& rhs, FloatRegister dest)
-@@ -3385,7 +3396,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3411,7 +3422,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void compareFloat32x4(Assembler::Condition cond, FloatRegister rhs,
                                 FloatRegister lhsDest)
@@ -3796,7 +3796,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // On x86_shared, limited to ==, !=, <, <=
    inline void compareFloat32x4(Assembler::Condition cond, FloatRegister lhs,
-@@ -3396,11 +3407,11 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3422,11 +3433,11 @@ class MacroAssembler : public MacroAssemblerSpecific {
    // On arm64, use any float-point comparison condition.
    inline void compareFloat32x4(Assembler::Condition cond, FloatRegister lhs,
                                 FloatRegister rhs, FloatRegister dest)
@@ -3810,7 +3810,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // On x86_shared, limited to ==, !=, <, <=
    inline void compareFloat64x2(Assembler::Condition cond, FloatRegister lhs,
-@@ -3411,7 +3422,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3437,7 +3448,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
    // On arm64, use any float-point comparison condition.
    inline void compareFloat64x2(Assembler::Condition cond, FloatRegister lhs,
                                 FloatRegister rhs, FloatRegister dest)
@@ -3819,7 +3819,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // Load
  
-@@ -3420,94 +3431,94 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3446,94 +3457,94 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline FaultingCodeRange loadUnalignedSimd128(const Address& src,
                                                  FloatRegister dest)
@@ -3936,7 +3936,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void addFloat64x2(FloatRegister lhs, const SimdConstant& rhs,
                             FloatRegister dest) DEFINED_ON(x86_shared);
-@@ -3516,14 +3527,14 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3542,14 +3553,14 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void subFloat32x4(FloatRegister lhs, FloatRegister rhs,
                             FloatRegister dest)
@@ -3953,7 +3953,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void subFloat64x2(FloatRegister lhs, const SimdConstant& rhs,
                             FloatRegister dest) DEFINED_ON(x86_shared);
-@@ -3532,14 +3543,14 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3558,14 +3569,14 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void divFloat32x4(FloatRegister lhs, FloatRegister rhs,
                             FloatRegister dest)
@@ -3970,7 +3970,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void divFloat64x2(FloatRegister lhs, const SimdConstant& rhs,
                             FloatRegister dest) DEFINED_ON(x86_shared);
-@@ -3548,14 +3559,14 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3574,14 +3585,14 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void mulFloat32x4(FloatRegister lhs, FloatRegister rhs,
                             FloatRegister dest)
@@ -3987,7 +3987,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void mulFloat64x2(FloatRegister lhs, const SimdConstant& rhs,
                             FloatRegister dest) DEFINED_ON(x86_shared);
-@@ -3563,47 +3574,47 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3589,47 +3600,47 @@ class MacroAssembler : public MacroAssemblerSpecific {
    // Pairwise add
  
    inline void extAddPairwiseInt8x16(FloatRegister src, FloatRegister dest)
@@ -4046,7 +4046,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void truncSatFloat32x4ToInt32x4(FloatRegister src, FloatRegister dest,
                                           FloatRegister temp)
-@@ -3612,46 +3623,46 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3638,46 +3649,46 @@ class MacroAssembler : public MacroAssemblerSpecific {
    inline void unsignedTruncSatFloat32x4ToInt32x4(FloatRegister src,
                                                   FloatRegister dest,
                                                   FloatRegister temp)
@@ -4103,7 +4103,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // Integer to integer narrowing
  
-@@ -3660,66 +3671,66 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3686,66 +3697,66 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void narrowInt16x8(FloatRegister lhs, FloatRegister rhs,
                              FloatRegister dest)
@@ -4186,7 +4186,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // Compare-based minimum/maximum
    //
-@@ -3731,48 +3742,48 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3757,48 +3768,48 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void pseudoMinFloat32x4(FloatRegister rhsOrRhsDest,
                                   FloatRegister lhsOrLhsDest)
@@ -4245,7 +4245,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    inline void dotInt8x16Int7x16ThenAdd(FloatRegister lhs, FloatRegister rhs,
                                         FloatRegister dest)
-@@ -3780,83 +3791,83 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3806,83 +3817,83 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    inline void dotInt8x16Int7x16ThenAdd(FloatRegister lhs, FloatRegister rhs,
                                         FloatRegister dest, FloatRegister temp)
@@ -4351,7 +4351,7 @@ index 1c3e79e771..f10ac96cae 100644
  
   public:
    // ========================================================================
-@@ -3881,10 +3892,10 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -3907,10 +3918,10 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    // temp required on x86 and x64; must be undefined on mips64 and loong64.
    void convertUInt64ToFloat32(Register64 src, FloatRegister dest, Register temp)
@@ -4364,7 +4364,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    bool convertUInt64ToDoubleNeedsTemp() PER_ARCH;
  
-@@ -3993,7 +4004,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4019,7 +4030,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
    FaultingCodeRange wasmLoad(const wasm::MemoryAccessDesc& access,
                               Register memoryBase, Register ptr,
                               Register ptrScratch, AnyRegister output)
@@ -4373,7 +4373,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    FaultingCodeRangePair wasmLoadI32x2(const wasm::MemoryAccessDesc& access,
                                        Register memoryBase, Register ptr,
-@@ -4002,12 +4013,12 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4028,12 +4039,12 @@ class MacroAssembler : public MacroAssemblerSpecific {
    FaultingCodeRange wasmLoadI64(const wasm::MemoryAccessDesc& access,
                                  Register memoryBase, Register ptr,
                                  Register ptrScratch, Register64 output)
@@ -4388,7 +4388,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    FaultingCodeRangePair wasmStoreI32x2(const wasm::MemoryAccessDesc& access,
                                         Register64 value, Register memoryBase,
-@@ -4016,7 +4027,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4042,7 +4053,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
    FaultingCodeRange wasmStoreI64(const wasm::MemoryAccessDesc& access,
                                   Register64 value, Register memoryBase,
                                   Register ptr, Register ptrScratch)
@@ -4397,7 +4397,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // These accept general memoryBase + ptr + offset (in `access`); the offset is
    // always smaller than the guard region.  They will insert an additional add
-@@ -4126,11 +4137,11 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4152,11 +4163,11 @@ class MacroAssembler : public MacroAssemblerSpecific {
    void wasmTruncateDoubleToInt64(FloatRegister input, Register64 output,
                                   bool isSaturating, Label* oolEntry,
                                   Label* oolRejoin, FloatRegister tempDouble)
@@ -4411,7 +4411,7 @@ index 1c3e79e771..f10ac96cae 100644
    void oolWasmTruncateCheckF64ToI64(
        FloatRegister input, Register64 output, TruncFlags flags,
        const wasm::TrapSiteDesc& trapSiteDesc, Label* rejoin,
-@@ -4140,11 +4151,11 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4166,11 +4177,11 @@ class MacroAssembler : public MacroAssemblerSpecific {
    void wasmTruncateFloat32ToInt64(FloatRegister input, Register64 output,
                                    bool isSaturating, Label* oolEntry,
                                    Label* oolRejoin, FloatRegister tempDouble)
@@ -4425,7 +4425,7 @@ index 1c3e79e771..f10ac96cae 100644
    void oolWasmTruncateCheckF32ToI64(
        FloatRegister input, Register64 output, TruncFlags flags,
        const wasm::TrapSiteDesc& trapSiteDesc, Label* rejoin,
-@@ -4469,7 +4480,8 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4495,7 +4506,8 @@ class MacroAssembler : public MacroAssemblerSpecific {
    // convention, which requires predictable high bits.  In practice, this means
    // that the 32-bit value will be zero-extended or sign-extended to 64 bits as
    // appropriate for the platform.
@@ -4435,7 +4435,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // As enterFakeExitFrame(), but using register conventions appropriate for
    // wasm stubs.
-@@ -4532,13 +4544,13 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4558,13 +4570,13 @@ class MacroAssembler : public MacroAssemblerSpecific {
                         const Address& mem, Register expected,
                         Register replacement, Register valueTemp,
                         Register offsetTemp, Register maskTemp, Register output)
@@ -4451,7 +4451,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // x86: `expected` and `output` must be edx:eax; `replacement` is ecx:ebx.
    // x64: `output` must be rax.
-@@ -4548,12 +4560,12 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4574,12 +4586,12 @@ class MacroAssembler : public MacroAssemblerSpecific {
    void compareExchange64(Synchronization sync, const Address& mem,
                           Register64 expected, Register64 replacement,
                           Register64 output)
@@ -4466,7 +4466,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // Exchange with memory.  Return the value initially in memory.
    // MIPS: `valueTemp`, `offsetTemp` and `maskTemp` must be defined for 8-bit
-@@ -4570,12 +4582,12 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4596,12 +4608,12 @@ class MacroAssembler : public MacroAssemblerSpecific {
    void atomicExchange(Scalar::Type type, Synchronization sync,
                        const Address& mem, Register value, Register valueTemp,
                        Register offsetTemp, Register maskTemp, Register output)
@@ -4481,7 +4481,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // x86: `value` must be ecx:ebx; `output` must be edx:eax.
    // ARM: `value` and `output` must be distinct and (even,odd) pairs.
-@@ -4583,11 +4595,11 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4609,11 +4621,11 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    void atomicExchange64(Synchronization sync, const Address& mem,
                          Register64 value, Register64 output)
@@ -4495,7 +4495,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // Read-modify-write with memory.  Return the value in memory before the
    // operation.
-@@ -4621,12 +4633,12 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4647,12 +4659,12 @@ class MacroAssembler : public MacroAssemblerSpecific {
    void atomicFetchOp(Scalar::Type type, Synchronization sync, AtomicOp op,
                       Register value, const Address& mem, Register valueTemp,
                       Register offsetTemp, Register maskTemp, Register output)
@@ -4510,7 +4510,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // Read-modify-write with memory.  Return no value.
  
-@@ -4649,12 +4661,12 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4675,12 +4687,12 @@ class MacroAssembler : public MacroAssemblerSpecific {
    void atomicEffectOp(Scalar::Type arrayType, Synchronization sync, AtomicOp op,
                        Register value, const Address& mem, Register valueTemp,
                        Register offsetTemp, Register maskTemp)
@@ -4525,7 +4525,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // x86:
    //   `temp` must be ecx:ebx; `output` must be edx:eax.
-@@ -4668,7 +4680,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4694,7 +4706,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    void atomicFetchOp64(Synchronization sync, AtomicOp op, Register64 value,
                         const Address& mem, Register64 temp, Register64 output)
@@ -4534,7 +4534,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    void atomicFetchOp64(Synchronization sync, AtomicOp op, const Address& value,
                         const Address& mem, Register64 temp, Register64 output)
-@@ -4676,7 +4688,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4702,7 +4714,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    void atomicFetchOp64(Synchronization sync, AtomicOp op, Register64 value,
                         const BaseIndex& mem, Register64 temp, Register64 output)
@@ -4543,7 +4543,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    void atomicFetchOp64(Synchronization sync, AtomicOp op, const Address& value,
                         const BaseIndex& mem, Register64 temp, Register64 output)
-@@ -4694,14 +4706,14 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4720,14 +4732,14 @@ class MacroAssembler : public MacroAssemblerSpecific {
  
    void atomicEffectOp64(Synchronization sync, AtomicOp op, Register64 value,
                          const Address& mem, Register64 temp)
@@ -4560,7 +4560,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // 64-bit atomic load. On 64-bit systems, use regular load with
    // Synchronization::Load, not this method.
-@@ -4754,14 +4766,14 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4780,14 +4792,14 @@ class MacroAssembler : public MacroAssemblerSpecific {
                                          Register replacement,
                                          Register valueTemp, Register offsetTemp,
                                          Register maskTemp, Register output)
@@ -4577,7 +4577,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    FaultingCodeRange wasmCompareExchange(const wasm::MemoryAccessDesc& access,
                                          const BaseIndex& mem, Register expected,
-@@ -4769,7 +4781,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4795,7 +4807,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
                                          Register valueTemp, Register offsetTemp,
                                          Register maskTemp, Register output,
                                          wasm::ZeroExtendIndex zeroExtend)
@@ -4586,7 +4586,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    FaultingCodeRange wasmAtomicExchange(const wasm::MemoryAccessDesc& access,
                                         const Address& mem, Register value,
-@@ -4785,20 +4797,20 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4811,20 +4823,20 @@ class MacroAssembler : public MacroAssemblerSpecific {
                                         const Address& mem, Register value,
                                         Register valueTemp, Register offsetTemp,
                                         Register maskTemp, Register output)
@@ -4610,7 +4610,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    FaultingCodeRange wasmAtomicFetchOp(const wasm::MemoryAccessDesc& access,
                                        AtomicOp op, Register value,
-@@ -4827,20 +4839,20 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4853,20 +4865,20 @@ class MacroAssembler : public MacroAssemblerSpecific {
                                        const Address& mem, Register valueTemp,
                                        Register offsetTemp, Register maskTemp,
                                        Register output)
@@ -4634,7 +4634,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // Read-modify-write with memory.  Return no value.
    //
-@@ -4867,19 +4879,19 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4893,19 +4905,19 @@ class MacroAssembler : public MacroAssemblerSpecific {
                            Register value, const Address& mem,
                            Register valueTemp, Register offsetTemp,
                            Register maskTemp)
@@ -4657,7 +4657,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // 64-bit wide operations.
  
-@@ -4923,7 +4935,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4949,7 +4961,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
                               const BaseIndex& mem, Register64 expected,
                               Register64 replacement, Register64 output,
                               wasm::ZeroExtendIndex zeroExtend)
@@ -4666,7 +4666,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // x86: `value` must be ecx:ebx; `output` must be edx:eax.
    // ARM: Registers must be distinct; `value` and `output` must be (even,odd)
-@@ -4941,7 +4953,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4967,7 +4979,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
    void wasmAtomicExchange64(const wasm::MemoryAccessDesc& access,
                              const BaseIndex& mem, Register64 value,
                              Register64 output, wasm::ZeroExtendIndex zeroExtend)
@@ -4675,7 +4675,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    // x86: `output` must be edx:eax, `temp` must be ecx:ebx.
    // x64: For And, Or, and Xor `output` must be rax.
-@@ -4953,19 +4965,19 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -4979,19 +4991,19 @@ class MacroAssembler : public MacroAssemblerSpecific {
                                          AtomicOp op, Register64 value,
                                          const Address& mem, Register64 temp,
                                          Register64 output)
@@ -4698,7 +4698,7 @@ index 1c3e79e771..f10ac96cae 100644
  
    FaultingCodeRangePair wasmAtomicFetchOp32x2(
        const wasm::MemoryAccessDesc& access, AtomicOp op, const Address& value,
-@@ -6157,7 +6169,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
+@@ -6183,7 +6195,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
    inline void addStackPtrTo(T t);
  
    void subFromStackPtr(Imm32 imm32)
@@ -4766,13 +4766,13 @@ index eda9933f63..42e4811104 100644
  #endif
      MOZ_ASSERT(!regs.has(FramePointer));
 diff --git a/js/src/jit/RegisterSets.h b/js/src/jit/RegisterSets.h
-index d9ca13d1e1..4018d78910 100644
+index 807e806040..d806afa47e 100644
 --- a/js/src/jit/RegisterSets.h
 +++ b/js/src/jit/RegisterSets.h
-@@ -1407,6 +1407,11 @@ inline LiveGeneralRegisterSet SavedNonVolatileRegisters(
- #elif defined(JS_CODEGEN_MIPS64) || defined(JS_CODEGEN_LOONG64) || \
-     defined(JS_CODEGEN_RISCV64)
-   result.add(Register::FromCode(Registers::ra));
+@@ -1410,6 +1410,11 @@ inline LiveGeneralRegisterSet SavedNonVolatileRegisters(
+ #elif defined(JS_CODEGEN_X64)
+   // ScratchReg (rbx) is non-volatile but not allocatable.
+   result.add(Register::FromCode(X86Encoding::rbx));
 +#elif defined(JS_CODEGEN_PPC64)
 +  // Constant pool loads and patched calls use SavedScratchRegister (r16) as
 +  // their base, so generated code clobbers it although it is not allocatable
@@ -22947,10 +22947,10 @@ index 0000000000..dbb341eebb
 +#endif /* jit_ppc64_MacroAssembler_ppc64_inl_h */
 diff --git a/js/src/jit/ppc64/MacroAssembler-ppc64.cpp b/js/src/jit/ppc64/MacroAssembler-ppc64.cpp
 new file mode 100644
-index 0000000000..ef25a99034
+index 0000000000..2fbc91a0d1
 --- /dev/null
 +++ b/js/src/jit/ppc64/MacroAssembler-ppc64.cpp
-@@ -0,0 +1,3437 @@
+@@ -0,0 +1,3448 @@
 +/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*-
 + * vim: set ts=8 sts=2 et sw=2 tw=80:
 + * This Source Code Form is subject to the terms of the Mozilla Public
@@ -23218,7 +23218,7 @@ index 0000000000..ef25a99034
 +  asMasm().branch32(Assembler::Equal, r3, Imm32(ExceptionResumeKind::WasmCatch),
 +                    &wasmCatch);
 +
-+  breakpoint();  // Invalid kind.
++  crash();  // Invalid kind.
 +
 +  // No exception handler. Return error from entry frame.
 +  bind(&entryFrame);
@@ -23988,6 +23988,17 @@ index 0000000000..ef25a99034
 +
 +  callJitNoProfiler(scratch);
 +}
++
++// ===============================================================
++// Tail jumps.
++
++void MacroAssembler::tailJump(Register reg) { jump(reg); }
++
++void MacroAssembler::tailJump(const Address& addr) { jump(addr); }
++
++void MacroAssembler::tailJump(TrampolinePtr code) { jump(code); }
++
++void MacroAssembler::tailJump(JitCode* code) { jump(code); }
 +
 +CodeOffset MacroAssembler::callWithPatch() {
 +  // Emit a CallTag-sized stanza of nops. Will be patched by patchCall.
@@ -26390,10 +26401,10 @@ index 0000000000..ef25a99034
 +#endif
 diff --git a/js/src/jit/ppc64/MacroAssembler-ppc64.h b/js/src/jit/ppc64/MacroAssembler-ppc64.h
 new file mode 100644
-index 0000000000..ee31ad77e1
+index 0000000000..cb6c9e2bba
 --- /dev/null
 +++ b/js/src/jit/ppc64/MacroAssembler-ppc64.h
-@@ -0,0 +1,2147 @@
+@@ -0,0 +1,2148 @@
 +/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*-
 + * vim: set ts=8 sts=2 et sw=2 tw=80:
 + * This Source Code Form is subject to the terms of the Mozilla Public
@@ -27331,6 +27342,7 @@ index 0000000000..ee31ad77e1
 +
 +  void nop() { writeInst(NopInst); }
 +  void breakpoint(uint32_t value = 0) { xs_trap(); }
++  void crash() { xs_trap(); }
 +
 +  inline void retn(Imm32 n);
 +
@@ -28969,7 +28981,7 @@ index 0000000000..95c9f3bd07
 +#endif /* jit_ppc64_MoveEmitter_ppc64_h */
 diff --git a/js/src/jit/ppc64/SharedICHelpers-ppc64-inl.h b/js/src/jit/ppc64/SharedICHelpers-ppc64-inl.h
 new file mode 100644
-index 0000000000..aa874dfd67
+index 0000000000..5614e4c47b
 --- /dev/null
 +++ b/js/src/jit/ppc64/SharedICHelpers-ppc64-inl.h
 @@ -0,0 +1,83 @@
@@ -29013,7 +29025,7 @@ index 0000000000..aa874dfd67
 +  // The return address is in LR (set by the original bl/bctrl call).
 +  // The VMWrapper code will push it via pushReturnAddress().
 +
-+  masm.jump(target);
++  masm.tailJump(target);
 +}
 +
 +inline void EmitBaselineCallVM(TrampolinePtr target, MacroAssembler& masm) {
@@ -29058,7 +29070,7 @@ index 0000000000..aa874dfd67
 +#endif /* jit_ppc64_SharedICHelpers_ppc64_inl_h */
 diff --git a/js/src/jit/ppc64/SharedICHelpers-ppc64.h b/js/src/jit/ppc64/SharedICHelpers-ppc64.h
 new file mode 100644
-index 0000000000..31ba830d26
+index 0000000000..9f93cb65c5
 --- /dev/null
 +++ b/js/src/jit/ppc64/SharedICHelpers-ppc64.h
 @@ -0,0 +1,97 @@
@@ -29152,7 +29164,7 @@ index 0000000000..31ba830d26
 +  masm.loadPtr(Address(ICStubReg, ICCacheIRStub::offsetOfNext()), ICStubReg);
 +
 +  // Return address is in LR. Jump to the next stubcode.
-+  masm.jump(Address(ICStubReg, ICStub::offsetOfStubCode()));
++  masm.tailJump(Address(ICStubReg, ICStub::offsetOfStubCode()));
 +}
 +
 +}  // namespace jit
@@ -38224,7 +38236,7 @@ index 0000000000..57f3da02f1
 +  masm.generateBailoutTail(IntArgReg1, IntArgReg2);
 +}
 diff --git a/js/src/jit/shared/Assembler-shared.h b/js/src/jit/shared/Assembler-shared.h
-index 041746095b..fd00f6af7e 100644
+index 63e9bb9536..175ce7466a 100644
 --- a/js/src/jit/shared/Assembler-shared.h
 +++ b/js/src/jit/shared/Assembler-shared.h
 @@ -30,14 +30,15 @@
@@ -38260,7 +38272,7 @@ index a6909e560b..d886cba2c7 100644
  // open-code 64-bit atomics.  If so, try linking with -latomic.  If that doesn't
  // work, you're mostly on your own.
 diff --git a/js/src/jit/shared/CodeGenerator-shared.cpp b/js/src/jit/shared/CodeGenerator-shared.cpp
-index 122df786c3..559e10f6e0 100644
+index 47150800da..425f8ac8cb 100644
 --- a/js/src/jit/shared/CodeGenerator-shared.cpp
 +++ b/js/src/jit/shared/CodeGenerator-shared.cpp
 @@ -86,9 +86,10 @@ CodeGeneratorShared::CodeGeneratorShared(MIRGenerator* gen, LIRGraph* graph,
@@ -38277,7 +38289,7 @@ index 122df786c3..559e10f6e0 100644
  #  else
  #    error \
          "we may need padding so that local slots are SIMD-aligned and the stack must be kept SIMD-aligned too."
-@@ -1137,7 +1138,7 @@ Label* CodeGeneratorShared::getJumpLabelForBranch(MBasicBlock* block) {
+@@ -1128,7 +1129,7 @@ Label* CodeGeneratorShared::getJumpLabelForBranch(MBasicBlock* block) {
  // This function is not used for MIPS64/LOONG64/RISCV64. They have
  // branchToBlock.
  #if !defined(JS_CODEGEN_MIPS64) && !defined(JS_CODEGEN_LOONG64) && \
@@ -38347,7 +38359,7 @@ index 80bdd69cf7..2c378db838 100644
      DEFINES["WASM_SUPPORTS_HUGE_MEMORY"] = True
  
 diff --git a/js/src/jsapi-tests/testAssemblerBuffer.cpp b/js/src/jsapi-tests/testAssemblerBuffer.cpp
-index 5bd6b49f21..b47ad3af90 100644
+index d34968e81c..f8ff377480 100644
 --- a/js/src/jsapi-tests/testAssemblerBuffer.cpp
 +++ b/js/src/jsapi-tests/testAssemblerBuffer.cpp
 @@ -441,7 +441,8 @@ struct TestAssembler {
@@ -38460,10 +38472,10 @@ index a2dfe5d019..7f3dcca895 100644
    // Exit the JIT-ed code using the ABI return style.
    masm.abiret();
 diff --git a/js/src/shell/js.cpp b/js/src/shell/js.cpp
-index b4e3187500..7653697de7 100644
+index bdfbeebe29..4353be34a3 100644
 --- a/js/src/shell/js.cpp
 +++ b/js/src/shell/js.cpp
-@@ -8061,6 +8061,13 @@ static void SingleStepCallback(void* arg, jit::Simulator* sim, void* pc) {
+@@ -8111,6 +8111,13 @@ static void SingleStepCallback(void* arg, jit::Simulator* sim, void* pc) {
    state.fp = (void*)sim->getRegister(jit::Simulator::fp);
    // see WasmTailCallFPScratchReg and CollapseWasmFrameFast
    state.tempFP = (void*)sim->getRegister(jit::Simulator::t3);
@@ -38477,7 +38489,7 @@ index b4e3187500..7653697de7 100644
  #  else
  #    error "NYI: Single-step profiling support"
  #  endif
-@@ -13581,6 +13588,15 @@ bool InitOptionParser(OptionParser& op) {
+@@ -13640,6 +13647,15 @@ bool InitOptionParser(OptionParser& op) {
                         "Stop the RISC-V simulator after the given "
                         "NUMBER of instructions.",
                         -1) ||
@@ -38493,7 +38505,7 @@ index b4e3187500..7653697de7 100644
  #endif
        !op.addIntOption('\0', "nursery-size", "SIZE-MB",
                         "Set the maximum nursery size in MB",
-@@ -14662,6 +14678,15 @@ bool SetContextJITOptions(JSContext* cx, const OptionParser& op) {
+@@ -14723,6 +14739,15 @@ bool SetContextJITOptions(JSContext* cx, const OptionParser& op) {
    if (stopAt >= 0) {
      jit::Simulator::StopSimAt = stopAt;
    }
@@ -38527,7 +38539,7 @@ index ee7a29fe8a..2507a6105d 100644
  #endif
  
 diff --git a/js/src/tests/jstests.py b/js/src/tests/jstests.py
-index 90d1b13718..fb1a504ab4 100755
+index 8e14e4f7a1..3580e9285f 100755
 --- a/js/src/tests/jstests.py
 +++ b/js/src/tests/jstests.py
 @@ -512,9 +512,13 @@ def load_wpt_tests(xul_tester, requested_paths, excluded_paths, update_manifest=
@@ -38824,7 +38836,7 @@ index 990db9351d..230eab2d89 100644
    // Required by gcc.
    SpecificRegs() {}
 diff --git a/js/src/wasm/WasmBaselineCompile.cpp b/js/src/wasm/WasmBaselineCompile.cpp
-index 5adc7b9f2f..7f968735f3 100644
+index 06669e0222..14bbcaf03d 100644
 --- a/js/src/wasm/WasmBaselineCompile.cpp
 +++ b/js/src/wasm/WasmBaselineCompile.cpp
 @@ -410,11 +410,15 @@ void BaseCompiler::tableSwitch(Label* theTable, RegI32 switchValue,
@@ -39419,10 +39431,10 @@ index 1bee15982b..e18ee1946c 100644
    MOZ_ASSERT(masm_->inliningContext().empty());
    MOZ_ASSERT(masm_->callSites().empty());
 diff --git a/js/src/wasm/WasmIonCompile.cpp b/js/src/wasm/WasmIonCompile.cpp
-index 057214a0be..a3b19ccbf9 100644
+index 649601c68b..3e9bf534e6 100644
 --- a/js/src/wasm/WasmIonCompile.cpp
 +++ b/js/src/wasm/WasmIonCompile.cpp
-@@ -11451,7 +11451,7 @@ bool js::wasm::IonPlatformSupport() {
+@@ -11443,7 +11443,7 @@ bool js::wasm::IonPlatformSupport() {
  #if defined(JS_CODEGEN_X64) || defined(JS_CODEGEN_X86) ||       \
      defined(JS_CODEGEN_ARM) || defined(JS_CODEGEN_MIPS64) ||    \
      defined(JS_CODEGEN_ARM64) || defined(JS_CODEGEN_LOONG64) || \
@@ -39534,7 +39546,7 @@ index c06cefcce0..28cf573ae3 100644
  static const uint32_t kWasmTrapSignal = SIGILL;
  #    endif
 diff --git a/js/src/wasm/WasmStacks.cpp b/js/src/wasm/WasmStacks.cpp
-index 25b9c344b3..a55548bc48 100644
+index fb3c3f1dcb..ec33420ab8 100644
 --- a/js/src/wasm/WasmStacks.cpp
 +++ b/js/src/wasm/WasmStacks.cpp
 @@ -467,6 +467,30 @@ static constexpr size_t ContStackMaxJitStackSize = 10 * 1024 * 1024;
@@ -39590,7 +39602,7 @@ index 25b9c344b3..a55548bc48 100644
    uintptr_t bottomGuardPagePhysicalStart = jitStackPhysicalEnd;
    uintptr_t headerPhysicalStart =
 diff --git a/js/src/wasm/WasmStubs.cpp b/js/src/wasm/WasmStubs.cpp
-index 7d3b0f9ea2..51168ead68 100644
+index 828f392a4e..6a7292767f 100644
 --- a/js/src/wasm/WasmStubs.cpp
 +++ b/js/src/wasm/WasmStubs.cpp
 @@ -646,8 +646,9 @@ static bool GenerateInterpEntry(MacroAssembler& masm, const FuncExport& fe,
