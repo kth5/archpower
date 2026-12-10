@@ -1,4 +1,4 @@
-From eecf85c7b09cf474f5640cf895ac28af03ed19d0 Mon Sep 17 00:00:00 2001
+From e51a488d42bc6cc59f824a5722c026a6ac9c31f4 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Trung=20L=C3=AA?= <8@tle.id.au>
 Date: Fri, 12 Jun 2026 16:02:28 +1000
 Subject: [PATCH 04/26] Add PPC64LE JIT backend
@@ -93,7 +93,7 @@ Assisted-by: Claude Fable 5 <noreply@anthropic.com>
  js/src/jit/ppc64/Lowering-ppc64.h             |  105 +
  js/src/jit/ppc64/MacroAssembler-ppc64-inl.h   | 6204 +++++++++++++
  js/src/jit/ppc64/MacroAssembler-ppc64.cpp     | 3344 +++++++
- js/src/jit/ppc64/MacroAssembler-ppc64.h       | 2109 +++++
+ js/src/jit/ppc64/MacroAssembler-ppc64.h       | 2110 +++++
  js/src/jit/ppc64/MoveEmitter-ppc64.cpp        |  355 +
  js/src/jit/ppc64/MoveEmitter-ppc64.h          |   59 +
  js/src/jit/ppc64/SharedICHelpers-ppc64-inl.h  |   83 +
@@ -139,7 +139,7 @@ Assisted-by: Claude Fable 5 <noreply@anthropic.com>
  js/xpconnect/src/xpcpublic.h                  |    2 +
  memory/gtest/TestJemalloc.cpp                 |   18 +
  mfbt/Assertions.h                             |    5 +
- 121 files changed, 35734 insertions(+), 443 deletions(-)
+ 121 files changed, 35735 insertions(+), 443 deletions(-)
  create mode 100644 js/src/jit-test/tests/baseline/branch8-16-immediate-width.js
  create mode 100644 js/src/jit-test/tests/ion/div-mod-by-constant-values.js
  create mode 100644 js/src/jit-test/tests/ion/math-round-small-positive-stays-in-ion.js
@@ -2126,10 +2126,10 @@ index 871f8a99b6..f40b86c804 100644
    MOZ_ASSERT(js::jit::CPUFlagsHaveBeenComputed());
  #endif
 diff --git a/js/src/jit/JitFrames.cpp b/js/src/jit/JitFrames.cpp
-index 14f6073524..dc4564a995 100644
+index dee518d7c9..ff285e1dbf 100644
 --- a/js/src/jit/JitFrames.cpp
 +++ b/js/src/jit/JitFrames.cpp
-@@ -1848,7 +1848,12 @@ Value SnapshotIterator::allocationValue(const RValueAllocation& alloc,
+@@ -1846,7 +1846,12 @@ Value SnapshotIterator::allocationValue(const RValueAllocation& alloc,
        return DoubleValue(fromRegister<double>(alloc.fpuReg()));
  
      case RValueAllocation::FLOAT32_REG:
@@ -2142,7 +2142,7 @@ index 14f6073524..dc4564a995 100644
  
      case RValueAllocation::FLOAT32_STACK:
        return Float32Value(ReadFrameFloat32Slot(fp_, alloc.stackOffset()));
-@@ -2655,7 +2660,12 @@ uintptr_t MachineState::read(Register reg) const {
+@@ -2653,7 +2658,12 @@ uintptr_t MachineState::read(Register reg) const {
  
  template <typename T>
  T MachineState::read(FloatRegister reg) const {
@@ -2542,7 +2542,7 @@ index 7dcd3ed118..d995f7f847 100644
  #  include "jit/wasm32/MacroAssembler-wasm32-inl.h"
  #elif !defined(JS_CODEGEN_NONE)
 diff --git a/js/src/jit/MacroAssembler.cpp b/js/src/jit/MacroAssembler.cpp
-index 764e5ef972..3dd38583f9 100644
+index e3e058a2e9..5c9c8d66da 100644
 --- a/js/src/jit/MacroAssembler.cpp
 +++ b/js/src/jit/MacroAssembler.cpp
 @@ -6147,7 +6147,7 @@ static void MoveDataBlock(MacroAssembler& masm, Register base, int32_t from,
@@ -22885,7 +22885,7 @@ index 0000000000..b3e8ff84e0
 +#endif /* jit_ppc64_MacroAssembler_ppc64_inl_h */
 diff --git a/js/src/jit/ppc64/MacroAssembler-ppc64.cpp b/js/src/jit/ppc64/MacroAssembler-ppc64.cpp
 new file mode 100644
-index 0000000000..1cfaed9c76
+index 0000000000..0d4275924f
 --- /dev/null
 +++ b/js/src/jit/ppc64/MacroAssembler-ppc64.cpp
 @@ -0,0 +1,3344 @@
@@ -23150,7 +23150,7 @@ index 0000000000..1cfaed9c76
 +  asMasm().branch32(Assembler::Equal, r3, Imm32(ExceptionResumeKind::WasmCatch),
 +                    &wasmCatch);
 +
-+  breakpoint();  // Invalid kind.
++  crash();  // Invalid kind.
 +
 +  // No exception handler. Return error from entry frame.
 +  bind(&entryFrame);
@@ -26235,10 +26235,10 @@ index 0000000000..1cfaed9c76
 +#endif
 diff --git a/js/src/jit/ppc64/MacroAssembler-ppc64.h b/js/src/jit/ppc64/MacroAssembler-ppc64.h
 new file mode 100644
-index 0000000000..acb84c1494
+index 0000000000..1e88d768b7
 --- /dev/null
 +++ b/js/src/jit/ppc64/MacroAssembler-ppc64.h
-@@ -0,0 +1,2109 @@
+@@ -0,0 +1,2110 @@
 +/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*-
 + * vim: set ts=8 sts=2 et sw=2 tw=80:
 + * This Source Code Form is subject to the terms of the Mozilla Public
@@ -27167,6 +27167,7 @@ index 0000000000..acb84c1494
 +
 +  void nop() { writeInst(NopInst); }
 +  void breakpoint(uint32_t value = 0) { xs_trap(); }
++  void crash() { xs_trap(); }
 +
 +  inline void retn(Imm32 n);
 +
@@ -38600,7 +38601,7 @@ index bb84f0863d..fd37bd464f 100644
    // Required by gcc.
    SpecificRegs() {}
 diff --git a/js/src/wasm/WasmBaselineCompile.cpp b/js/src/wasm/WasmBaselineCompile.cpp
-index 8cb6f972c5..2aa6b9f2d8 100644
+index 65fbfca90b..61d080b696 100644
 --- a/js/src/wasm/WasmBaselineCompile.cpp
 +++ b/js/src/wasm/WasmBaselineCompile.cpp
 @@ -377,11 +377,15 @@ void BaseCompiler::tableSwitch(Label* theTable, RegI32 switchValue,
@@ -39278,7 +39279,7 @@ index 817f93cc6c..f0b2ed7b5f 100644
  static const uint32_t kWasmTrapSignal = SIGILL;
  #    endif
 diff --git a/js/src/wasm/WasmStacks.cpp b/js/src/wasm/WasmStacks.cpp
-index b31e6e17de..c148568e2f 100644
+index d6a5f9a62d..4d6dc5ab02 100644
 --- a/js/src/wasm/WasmStacks.cpp
 +++ b/js/src/wasm/WasmStacks.cpp
 @@ -427,6 +427,30 @@ static constexpr size_t ContStackMaxJitStackSize = 10 * 1024 * 1024;
@@ -39334,7 +39335,7 @@ index b31e6e17de..c148568e2f 100644
    uintptr_t bottomGuardPagePhysicalStart = jitStackPhysicalEnd;
    uintptr_t headerPhysicalStart =
 diff --git a/js/src/wasm/WasmStubs.cpp b/js/src/wasm/WasmStubs.cpp
-index 6702ad4f9f..1d636ab642 100644
+index 85ef09d145..7ea07a57a0 100644
 --- a/js/src/wasm/WasmStubs.cpp
 +++ b/js/src/wasm/WasmStubs.cpp
 @@ -646,8 +646,9 @@ static bool GenerateInterpEntry(MacroAssembler& masm, const FuncExport& fe,
