@@ -1,0 +1,47 @@
+--- a/configure.ac
++++ b/configure.ac
+@@ -1730,8 +1730,15 @@
+   VLC_RESTORE_FLAGS
+   AS_IF([test "${ac_cv_c_altivec}" != "no"], [
+     have_altivec="yes"
++  ])
++  dnl altivec.h refuses to be included unless -maltivec is given, which is
++  dnl not the default on e.g. 32-bit powerpc: look for it with the flag.
++  VLC_SAVE_FLAGS
++  AS_IF([test "${ac_cv_c_altivec}" != "no"], [
++    CFLAGS="${CFLAGS} ${ac_cv_c_altivec}"
+   ])
+   AC_CHECK_HEADERS(altivec.h)
++  VLC_RESTORE_FLAGS
+ 
+   VLC_SAVE_FLAGS
+   LDFLAGS="${LDFLAGS} -Wl,-framework,vecLib"
+@@ -1744,6 +1751,7 @@
+   ])
+ ])
+ AM_CONDITIONAL([HAVE_ALTIVEC], [test "$have_altivec" = "yes"])
++AC_SUBST([ALTIVEC_CFLAGS], [`test "${ac_cv_c_altivec}" != "no" && echo "${ac_cv_c_altivec}"`])
+ 
+ dnl
+ dnl  Memory usage
+--- a/modules/video_filter/Makefile.am
++++ b/modules/video_filter/Makefile.am
+@@ -146,7 +146,7 @@
+ libdeinterlace_plugin_la_CFLAGS += -DCAN_COMPILE_ARM64
+ endif
+ if HAVE_ALTIVEC
+-libdeinterlace_plugin_la_CFLAGS += -DCAN_COMPILE_C_ALTIVEC
++libdeinterlace_plugin_la_CFLAGS += -DCAN_COMPILE_C_ALTIVEC $(ALTIVEC_CFLAGS)
+ endif
+ libdeinterlace_plugin_la_LIBADD = libdeinterlace_common.la
+ video_filter_LTLIBRARIES += libdeinterlace_plugin.la
+--- a/modules/video_chroma/Makefile.am
++++ b/modules/video_chroma/Makefile.am
+@@ -70,6 +70,7 @@
+ libi420_yuy2_altivec_plugin_la_SOURCES = video_chroma/i420_yuy2.c video_chroma/i420_yuy2.h
+ libi420_yuy2_altivec_plugin_la_CPPFLAGS = $(AM_CPPFLAGS) \
+ 	-DMODULE_NAME_IS_i420_yuy2_altivec
++libi420_yuy2_altivec_plugin_la_CFLAGS = $(AM_CFLAGS) $(ALTIVEC_CFLAGS)
+ 
+ if HAVE_ALTIVEC
+ chroma_LTLIBRARIES += \
