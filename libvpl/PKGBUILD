@@ -1,0 +1,61 @@
+# POWER Maintainer: Alexander Baldeck <alex.bldck@gmail.com>
+# Maintainer: Daniel Bermond <dbermond@archlinux.org>
+
+pkgname=libvpl
+pkgver=2.17.0
+pkgrel=1
+pkgdesc='Intel Video Processing Library'
+arch=(x86_64 powerpc64le powerpc64 powerpc espresso)
+url='https://intel.github.io/libvpl/'
+license=('MIT')
+depends=(
+    'glibc'
+    'libgcc'
+    'libstdc++')
+optdepends=(
+    'intel-media-sdk: runtime implementation for legacy Intel GPUs'
+    'vpl-gpu-rt: runtime implementation for Tiger Lake and newer GPUs')
+makedepends=(
+    'cmake')
+provides=('onevpl' 'libvpl.so')
+conflicts=('onevpl')
+replaces=('onevpl')
+options=('!emptydirs')
+source=("https://github.com/intel/libvpl/archive/v${pkgver}/${pkgname}-${pkgver}.tar.gz"
+        libvpl-32bit-packing.patch)
+sha256sums=('4de3e2faf1e8307fb282e4a43f443191810f6a6b0a484fffa7995ba1c814c6ec'
+            'd4b9219c17f25c646a7041b92eb4d62c1c31714462b5c49c058497f955727c0e')
+
+prepare() {
+    patch -d "libvpl-${pkgver}" -Np1 -i "${srcdir}/libvpl-32bit-packing.patch"
+}
+
+build() {
+    # fix warning: "_FORTIFY_SOURCE" redefined
+    # note: upstream forces _FORTIFY_SOURCE=2
+    export CFLAGS="${CFLAGS/-Wp,-D_FORTIFY_SOURCE=?/}"
+    export CXXFLAGS="${CXXFLAGS/-Wp,-D_FORTIFY_SOURCE=?/}"
+    
+    export CFLAGS+=' -DNDEBUG'
+    export CXXFLAGS+=' -DNDEBUG'
+    cmake -B build -S "libvpl-${pkgver}" \
+        -G 'Unix Makefiles' \
+        -DCMAKE_BUILD_TYPE:STRING='None' \
+        -DCMAKE_INSTALL_PREFIX:PATH='/usr' \
+        -DCMAKE_INSTALL_SYSCONFDIR:PATH='/etc' \
+        -DBUILD_EXAMPLES:BOOL='OFF' \
+        -DBUILD_TESTS:BOOL='ON' \
+        -DINSTALL_EXAMPLES:BOOL='OFF' \
+        -DVPL_INSTALL_LICENSEDIR:PATH="share/licenses/${pkgname}" \
+        -Wno-dev
+    cmake --build build
+}
+
+check() {
+    ctest --test-dir build --output-on-failure
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+    rm "${pkgdir}/"{etc/vpl/vars.sh,usr/include/vpl/preview/{,legacy/}README.txt}
+}
