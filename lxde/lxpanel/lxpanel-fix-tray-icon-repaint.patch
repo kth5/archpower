@@ -1,0 +1,37 @@
+From 58552ee50e1f8186bc99309bed7ea56440f54a0e Mon Sep 17 00:00:00 2001
+From: Jeroen Diederen <jjhdiederen@zonnet.nl>
+Date: Fri, 27 Nov 2026 08:16:40 +0700
+Subject: [PATCH] Fix embedded tray icon repainting on opaque solid-colour
+ backgrounds
+
+---
+ src/plugin.c | 16 +++++++++++++++-
+ 1 file changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/src/plugin.c b/src/plugin.c
+index aa1c3d01..3241a191 100644
+--- a/src/plugin.c
++++ b/src/plugin.c
+@@ -197,7 +197,21 @@ void plugin_widget_set_background(GtkWidget * w, LXPanel * panel)
+             {
+                 GdkWindow *window = gtk_widget_get_window(w);
+ #if GTK_CHECK_VERSION(3, 0, 0)
+-                gdk_window_set_background_pattern(window, NULL);
++                if (GTK_IS_SOCKET(w) && p->transparent &&
++                    !p->background && p->alpha == 255)
++                {
++                    cairo_pattern_t *pattern;
++
++                    pattern = cairo_pattern_create_rgb(
++                        p->gtintcolor.red / 65535.0,
++                        p->gtintcolor.green / 65535.0,
++                        p->gtintcolor.blue / 65535.0);
++
++                    gdk_window_set_background_pattern(window, pattern);
++                    cairo_pattern_destroy(pattern);
++                }
++                else
++                    gdk_window_set_background_pattern(window, NULL);
+ #else
+                 gdk_window_set_back_pixmap(window, NULL, TRUE);
+ #endif

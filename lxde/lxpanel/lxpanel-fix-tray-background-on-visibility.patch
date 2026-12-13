@@ -1,0 +1,66 @@
+From 7c8c1b0b390c5b9d0d07b2379b5f592b095a4ad8 Mon Sep 17 00:00:00 2001
+From: Jeroen Diederen <jjhdiederen@zonnet.nl>
+Date: Thu, 26 Nov 2026 11:16:51 +0700
+Subject: [PATCH] Refresh panel backgrounds when becoming visible again
+
+---
+ src/panel.c   | 19 +++++++++++++++++++
+ src/private.h |  1 +
+ 2 files changed, 20 insertions(+)
+
+diff --git a/src/panel.c b/src/panel.c
+index 1bba2adb..5d4c6159 100644
+--- a/src/panel.c
++++ b/src/panel.c
+@@ -447,6 +447,23 @@ static gboolean lxpanel_button_press(GtkWidget *widget, GdkEventButton *event)
+     return FALSE;
+ }
+ 
++/* Refresh embedded tray backgrounds when the panel becomes visible again. */
++static gboolean lxpanel_visibility_notify(GtkWidget *widget,
++                                          GdkEventVisibility *event)
++{
++    LXPanel *panel = LXPANEL(widget);
++
++    if (event->state == GDK_VISIBILITY_FULLY_OBSCURED)
++        panel->priv->fully_obscured = TRUE;
++    else if (panel->priv->fully_obscured)
++    {
++        panel->priv->fully_obscured = FALSE;
++        _panel_queue_update_background(panel);
++    }
++
++    return FALSE;
++}
++
+ static void lxpanel_class_init(PanelToplevelClass *klass)
+ {
+     GObjectClass *gobject_class = (GObjectClass *)klass;
+@@ -473,6 +490,7 @@ static void lxpanel_class_init(PanelToplevelClass *klass)
+     widget_class->configure_event = lxpanel_configure_event;
+     widget_class->style_set = lxpanel_style_set;
+     widget_class->map_event = lxpanel_map_event;
++    widget_class->visibility_notify_event = lxpanel_visibility_notify;
+     widget_class->button_press_event = lxpanel_button_press;
+     widget_class->button_release_event = _lxpanel_button_release;
+     widget_class->motion_notify_event = _lxpanel_motion_notify;
+@@ -501,6 +519,7 @@ static void lxpanel_init(PanelToplevel *self)
+     Panel *p = g_new0(Panel, 1);
+ 
+     self->priv = p;
++    gtk_widget_add_events(GTK_WIDGET(self), GDK_VISIBILITY_NOTIFY_MASK);
+     p->topgwin = self;
+     p->align = ALIGN_CENTER;
+     p->edge = EDGE_NONE;
+diff --git a/src/private.h b/src/private.h
+index 4da3a303..174b7067 100644
+--- a/src/private.h
++++ b/src/private.h
+@@ -170,6 +170,7 @@ struct _Panel {
+     GtkWidget * move_plugin;            /* widgets involved in movement */
+     PanelPluginMoveData move_before;
+     PanelPluginMoveData move_after;
++    gboolean fully_obscured;
+ };
+ 
+ typedef struct {
