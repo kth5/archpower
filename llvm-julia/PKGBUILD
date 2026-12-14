@@ -5,7 +5,7 @@
 
 pkgname=(llvm-julia
          llvm-julia-libs)
-pkgver=20.1.8.3
+pkgver=20.1.8.4
 _pkgver=${pkgver%.*}-${pkgver##*.}
 _majver=${pkgver%.*.*.*}
 pkgrel=1
@@ -26,7 +26,7 @@ makedepends=(cmake
              python)
 options=(!lto) # https://github.com/llvm/llvm-project/issues/57740
 source=(llvm-julia::git+https://github.com/JuliaLang/llvm-project#tag=julia-$_pkgver)
-sha256sums=('f11796a09fa9b898eaa1f2b49386f01f0558e0d8647044fa2fa473b5a044189f')
+sha256sums=('91c3fb41f8420089b053edd99379868815a75ec6f68a3edd3d933ce8419b126f')
 
 # Utilizing LLVM_DISTRIBUTION_COMPONENTS to avoid
 # installing static libraries; inspired by Gentoo
