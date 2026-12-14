@@ -1,0 +1,20 @@
+--- a/source/slang/slang-ast-base.h
++++ b/source/slang/slang-ast-base.h
+@@ -233,7 +233,16 @@
+             sizeof(EnumType) <= sizeof(values),
+             "size of operand must be less than pointer size.");
+         values.intOperand = 0;
+-        memcpy(&values, &intVal, sizeof(intVal));
++        // Store the value in the low-order bytes of `intOperand`, which are
++        // the last ones on big-endian. Otherwise `intOperand` reads back as
++        // `value << 32` there.
++        if constexpr (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
++            memcpy(
++                reinterpret_cast<char*>(&values) + sizeof(values) - sizeof(intVal),
++                &intVal,
++                sizeof(intVal));
++        else
++            memcpy(&values, &intVal, sizeof(intVal));
+         kind = ValNodeOperandKind::ConstantValue;
+     }
+ };
