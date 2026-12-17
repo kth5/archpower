@@ -1,0 +1,210 @@
+From 3260b95d37d5cd54d4b1ef29e460a799e7c9cdc6 Mon Sep 17 00:00:00 2001
+From: techflashYT <officialTechflashYT@gmail.com>
+Date: Wed, 16 Dec 2026 14:16:35 -0700
+Subject: [PATCH 1/1] drm/nouveau: fix the panel on the Apple iMac G4 NV11
+ (PowerMac4,2)
+
+Open Firmware drives the flat panel from head B and leaves head A's
+timings at zero, so nouveau takes the card as not posted and runs the
+VBIOS init tables, which reconfigure the memory (32 MB -> 64 MB).
+
+The VBIOS also has no DCB table, and the fabricated default has no TMDS
+output, so the panel loses its signal. Use the same table as the NV17
+iMac G4, limited to head B, where the TMDS transmitter stays routed.
+
+The DDC pins follow bit 4 of the PCRTC engine control registers between
+the two heads, so access them through whichever head currently has them.
+
+The panel also flickers unless head A's VPLL is programmed to the same
+clock, so set that up whenever head B is.
+---
+ drivers/gpu/drm/nouveau/dispnv04/crtc.c       |  5 ++++
+ drivers/gpu/drm/nouveau/dispnv04/hw.c         |  4 +++
+ drivers/gpu/drm/nouveau/nouveau_bios.c        | 20 +++++++++++---
+ .../drm/nouveau/nvkm/subdev/devinit/nv04.c    |  5 +++-
+ .../gpu/drm/nouveau/nvkm/subdev/i2c/busnv04.c | 27 ++++++++++++++-----
+ 5 files changed, 50 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/gpu/drm/nouveau/dispnv04/crtc.c b/drivers/gpu/drm/nouveau/dispnv04/crtc.c
+index 500fd77b87d12..d83790bfc5c6e 100644
+--- a/drivers/gpu/drm/nouveau/dispnv04/crtc.c
++++ b/drivers/gpu/drm/nouveau/dispnv04/crtc.c
+@@ -28,6 +28,8 @@
+ #include <drm/drm_plane_helper.h>
+ #include <drm/drm_vblank.h>
+ 
++#include <linux/of.h>
++
+ #include "nouveau_drv.h"
+ #include "nouveau_reg.h"
+ #include "nouveau_ttm.h"
+@@ -160,6 +162,9 @@ static void nv_crtc_calc_state_ext(struct drm_crtc *crtc, struct drm_display_mod
+ 		state->pllsel |= NV_PRAMDAC_PLL_COEFF_SELECT_SOURCE_PROG_MPLL |
+ 				 NV_PRAMDAC_PLL_COEFF_SELECT_SOURCE_PROG_NVPLL;
+ 	state->pllsel |= nv_crtc->index ? PLLSEL_VPLL2_MASK : PLLSEL_VPLL1_MASK;
++	/* Apple iMac G4 NV11: the panel on head B needs VPLL1 too */
++	if (nv_crtc->index && of_machine_is_compatible("PowerMac4,2"))
++		state->pllsel |= PLLSEL_VPLL1_MASK;
+ 
+ 	if (pv->NM2)
+ 		NV_DEBUG(drm, "vpll: n1 %d n2 %d m1 %d m2 %d log2p %d\n",
+diff --git a/drivers/gpu/drm/nouveau/dispnv04/hw.c b/drivers/gpu/drm/nouveau/dispnv04/hw.c
+index 8b376f9c8746b..d5f38dc2ae8b5 100644
+--- a/drivers/gpu/drm/nouveau/dispnv04/hw.c
++++ b/drivers/gpu/drm/nouveau/dispnv04/hw.c
+@@ -27,6 +27,7 @@
+ 
+ #include <subdev/bios/pll.h>
+ #include <nvif/timer.h>
++#include <linux/of.h>
+ 
+ #define CHIPSET_NFORCE 0x01a0
+ #define CHIPSET_NFORCE2 0x01f0
+@@ -478,6 +479,9 @@ nv_load_state_ramdac(struct drm_device *dev, int head,
+ 		NVWriteRAMDAC(dev, head, NV_RAMDAC_NV10_CURSYNC, regp->nv10_cursync);
+ 
+ 	clk->pll_prog(clk, pllreg, &regp->pllvals);
++	/* Apple iMac G4 NV11: the panel on head B needs VPLL1 too */
++	if (head && of_machine_is_compatible("PowerMac4,2"))
++		clk->pll_prog(clk, NV_PRAMDAC_VPLL_COEFF, &regp->pllvals);
+ 	NVWriteRAMDAC(dev, 0, NV_PRAMDAC_PLL_COEFF_SELECT, state->pllsel);
+ 	if (nv_two_heads(dev))
+ 		NVWriteRAMDAC(dev, 0, NV_PRAMDAC_SEL_CLK, state->sel_clk);
+diff --git a/drivers/gpu/drm/nouveau/nouveau_bios.c b/drivers/gpu/drm/nouveau/nouveau_bios.c
+index 38032bb958262..3c68da5b7a3bf 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_bios.c
++++ b/drivers/gpu/drm/nouveau/nouveau_bios.c
+@@ -1757,10 +1757,16 @@ fabricate_dcb_encoder_table(struct drm_device *dev, struct nvbios *bios)
+ 	int all_heads = (nv_two_heads(dev) ? 3 : 1);
+ 
+ #ifdef __powerpc__
+-	/* Apple iMac G4 NV17 */
+-	if (of_machine_is_compatible("PowerMac4,5")) {
+-		fabricate_dcb_output(dcb, DCB_OUTPUT_TMDS, 0, all_heads, DCB_OUTPUT_B);
+-		fabricate_dcb_output(dcb, DCB_OUTPUT_ANALOG, 1, all_heads, DCB_OUTPUT_C);
++	/* Apple iMac G4 NV11 and NV17 */
++	if (of_machine_is_compatible("PowerMac4,2") ||
++	    of_machine_is_compatible("PowerMac4,5")) {
++		/* The NV11's TMDS stays routed to head B by Open Firmware.  Both
++		 * outputs share a connector, so fbcon needs both limited to it.
++		 */
++		int heads = of_machine_is_compatible("PowerMac4,2") ? 2 : all_heads;
++
++		fabricate_dcb_output(dcb, DCB_OUTPUT_TMDS, 0, heads, DCB_OUTPUT_B);
++		fabricate_dcb_output(dcb, DCB_OUTPUT_ANALOG, 1, heads, DCB_OUTPUT_C);
+ 		return;
+ 	}
+ #endif
+@@ -2069,6 +2075,12 @@ nouveau_bios_posted(struct drm_device *dev)
+ 	if (drm->client.device.info.family >= NV_DEVICE_INFO_V0_TESLA)
+ 		return true;
+ 
++#ifdef __powerpc__
++	/* Apple iMac G4 NV11: Open Firmware sets up head B only */
++	if (of_machine_is_compatible("PowerMac4,2"))
++		return true;
++#endif
++
+ 	htotal  = NVReadVgaCrtc(dev, 0, 0x06);
+ 	htotal |= (NVReadVgaCrtc(dev, 0, 0x07) & 0x01) << 8;
+ 	htotal |= (NVReadVgaCrtc(dev, 0, 0x07) & 0x20) << 4;
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/devinit/nv04.c b/drivers/gpu/drm/nouveau/nvkm/subdev/devinit/nv04.c
+index ab97a177ea971..58393b04992b2 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/devinit/nv04.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/devinit/nv04.c
+@@ -32,6 +32,8 @@
+ #include <subdev/clk/pll.h>
+ #include <subdev/vga.h>
+ 
++#include <linux/of.h>
++
+ static void
+ nv04_devinit_meminit(struct nvkm_devinit *init)
+ {
+@@ -411,7 +413,8 @@ nv04_devinit_preinit(struct nvkm_devinit *base)
+ 		init->owner = nvkm_rdvgaowner(device);
+ 	nvkm_wrvgaowner(device, 0);
+ 
+-	if (!init->base.post) {
++	/* Apple iMac G4 NV11: Open Firmware sets up head B only */
++	if (!init->base.post && !of_machine_is_compatible("PowerMac4,2")) {
+ 		u32 htotal = nvkm_rdvgac(device, 0, 0x06);
+ 		htotal |= (nvkm_rdvgac(device, 0, 0x07) & 0x01) << 8;
+ 		htotal |= (nvkm_rdvgac(device, 0, 0x07) & 0x20) << 4;
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/i2c/busnv04.c b/drivers/gpu/drm/nouveau/nvkm/subdev/i2c/busnv04.c
+index 04e1802575531..85244dd26479e 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/i2c/busnv04.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/i2c/busnv04.c
+@@ -26,21 +26,36 @@
+ 
+ #include <subdev/vga.h>
+ 
++#include <linux/of.h>
++
+ struct nv04_i2c_bus {
+ 	struct nvkm_i2c_bus base;
+ 	u8 drive;
+ 	u8 sense;
+ };
+ 
++/* NV11: head B has the DDC pins only if it alone has bit 4 set in its
++ * PCRTC engine control register, which modesets change.
++ */
++static int
++nv04_i2c_bus_head(struct nvkm_device *device)
++{
++	if (!of_machine_is_compatible("PowerMac4,2"))
++		return 0;
++
++	return !(nvkm_rd32(device, 0x600860) & 0x10) &&
++		(nvkm_rd32(device, 0x602860) & 0x10);
++}
++
+ static void
+ nv04_i2c_bus_drive_scl(struct nvkm_i2c_bus *base, int state)
+ {
+ 	struct nv04_i2c_bus *bus = nv04_i2c_bus(base);
+ 	struct nvkm_device *device = bus->base.pad->i2c->subdev.device;
+-	u8 val = nvkm_rdvgac(device, 0, bus->drive);
++	u8 val = nvkm_rdvgac(device, nv04_i2c_bus_head(device), bus->drive);
+ 	if (state) val |= 0x20;
+ 	else	   val &= 0xdf;
+-	nvkm_wrvgac(device, 0, bus->drive, val | 0x01);
++	nvkm_wrvgac(device, nv04_i2c_bus_head(device), bus->drive, val | 0x01);
+ }
+ 
+ static void
+@@ -48,10 +63,10 @@ nv04_i2c_bus_drive_sda(struct nvkm_i2c_bus *base, int state)
+ {
+ 	struct nv04_i2c_bus *bus = nv04_i2c_bus(base);
+ 	struct nvkm_device *device = bus->base.pad->i2c->subdev.device;
+-	u8 val = nvkm_rdvgac(device, 0, bus->drive);
++	u8 val = nvkm_rdvgac(device, nv04_i2c_bus_head(device), bus->drive);
+ 	if (state) val |= 0x10;
+ 	else	   val &= 0xef;
+-	nvkm_wrvgac(device, 0, bus->drive, val | 0x01);
++	nvkm_wrvgac(device, nv04_i2c_bus_head(device), bus->drive, val | 0x01);
+ }
+ 
+ static int
+@@ -59,7 +74,7 @@ nv04_i2c_bus_sense_scl(struct nvkm_i2c_bus *base)
+ {
+ 	struct nv04_i2c_bus *bus = nv04_i2c_bus(base);
+ 	struct nvkm_device *device = bus->base.pad->i2c->subdev.device;
+-	return !!(nvkm_rdvgac(device, 0, bus->sense) & 0x04);
++	return !!(nvkm_rdvgac(device, nv04_i2c_bus_head(device), bus->sense) & 0x04);
+ }
+ 
+ static int
+@@ -67,7 +82,7 @@ nv04_i2c_bus_sense_sda(struct nvkm_i2c_bus *base)
+ {
+ 	struct nv04_i2c_bus *bus = nv04_i2c_bus(base);
+ 	struct nvkm_device *device = bus->base.pad->i2c->subdev.device;
+-	return !!(nvkm_rdvgac(device, 0, bus->sense) & 0x08);
++	return !!(nvkm_rdvgac(device, nv04_i2c_bus_head(device), bus->sense) & 0x08);
+ }
+ 
+ static const struct nvkm_i2c_bus_func
+-- 
+2.56.1
+
