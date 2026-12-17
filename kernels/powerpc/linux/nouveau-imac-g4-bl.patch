@@ -1,0 +1,172 @@
+From 0576a6fe2750d9c730066b9d2c148852c967d24c Mon Sep 17 00:00:00 2001
+From: techflashYT <officialTechflashYT@gmail.com>
+Date: Wed, 16 Dec 2026 19:56:27 -0700
+Subject: [PATCH 1/1] drm/nouveau/backlight: add NV10-family support for
+ PowerMacs
+
+nouveau only has native backlight control for Curie and Tesla and newer.
+Port the register handling from nvidiafb for Celsius cards on PowerMacs
+whose backlight type is "mnca", and register it for the iMac G4
+(PowerMac4,2), whose internal panel is a TMDS output on a DVI-I connector.
+
+Also turn the backlight off when the iMac G4's NV11 output is blanked.
+DPMS only cuts the TMDS signal, leaving the lit, undriven panel to fade
+to white.
+
+Tested hardware is limited to an NV11 in a PowerMac4,2.
+---
+ drivers/gpu/drm/nouveau/dispnv04/dfp.c      |  5 +-
+ drivers/gpu/drm/nouveau/nouveau_backlight.c | 86 +++++++++++++++++++++
+ 2 files changed, 90 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/nouveau/dispnv04/dfp.c b/drivers/gpu/drm/nouveau/dispnv04/dfp.c
+index c9f96ec8455d1..3e35ae5f8009d 100644
+--- a/drivers/gpu/drm/nouveau/dispnv04/dfp.c
++++ b/drivers/gpu/drm/nouveau/dispnv04/dfp.c
+@@ -24,6 +24,8 @@
+  * DEALINGS IN THE SOFTWARE.
+  */
+ 
++#include <linux/of.h>
++
+ #include <drm/drm_fourcc.h>
+ #include <drm/drm_modeset_helper_vtables.h>
+ 
+@@ -495,7 +497,8 @@ static void nv04_dfp_update_backlight(struct drm_encoder *encoder, int mode)
+ 	 * Apple for your consistency.
+ 	 */
+ 	if (pdev->device == 0x0174 || pdev->device == 0x0179 ||
+-	    pdev->device == 0x0189 || pdev->device == 0x0329) {
++	    pdev->device == 0x0189 || pdev->device == 0x0329 ||
++	    (pdev->device == 0x0110 && of_machine_is_compatible("PowerMac4,2"))) {
+ 		if (mode == DRM_MODE_DPMS_ON) {
+ 			nvif_mask(device, NV_PBUS_DEBUG_DUALHEAD_CTL, 1 << 31, 1 << 31);
+ 			nvif_mask(device, NV_PCRTC_GPIO_EXT, 3, 1);
+diff --git a/drivers/gpu/drm/nouveau/nouveau_backlight.c b/drivers/gpu/drm/nouveau/nouveau_backlight.c
+index da1ee24a2531d..f0fb38de8e7bf 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_backlight.c
++++ b/drivers/gpu/drm/nouveau/nouveau_backlight.c
+@@ -33,6 +33,7 @@
+ #include <linux/apple-gmux.h>
+ #include <linux/backlight.h>
+ #include <linux/idr.h>
++#include <linux/of.h>
+ #include <drm/drm_probe_helper.h>
+ 
+ #include "nouveau_drv.h"
+@@ -40,6 +41,12 @@
+ #include "nouveau_encoder.h"
+ #include "nouveau_connector.h"
+ #include "nouveau_acpi.h"
++#include "dispnv04/nvreg.h"
++
++#ifdef CONFIG_PMAC_BACKLIGHT
++#include <asm/backlight.h>
++#include <asm/machdep.h>
++#endif
+ 
+ static struct ida bl_ida;
+ #define BL_NAME_SIZE 24 // 12 for name + 11 for digits + 1 for '\0'
+@@ -60,6 +67,76 @@ nouveau_get_backlight_name(char backlight_name[BL_NAME_SIZE],
+ 	return true;
+ }
+ 
++#ifdef CONFIG_PMAC_BACKLIGHT
++/* Register usage and brightness scale derived from nvidiafb */
++#define NV10_PMC_BACKLIGHT		0x000010f0
++#define NV10_PMC_BACKLIGHT_ENABLE	0x80000000
++#define NV10_PMC_BACKLIGHT_MASK		0x7fff0000
++
++static int
++nv10_backlight_level(struct nvif_object *device)
++{
++	u32 reg = nvif_rd32(device, NV10_PMC_BACKLIGHT);
++	int val = (reg & NV10_PMC_BACKLIGHT_MASK) >> 16;
++
++	if (!(reg & NV10_PMC_BACKLIGHT_ENABLE))
++		return 0;
++
++	val = (val - 0x158) / 3 - 65;
++	return clamp(DIV_ROUND_UP(val * 127, 190), 1, 127);
++}
++
++static int
++nv10_get_intensity(struct backlight_device *bd)
++{
++	struct nouveau_encoder *nv_encoder = bl_get_data(bd);
++	struct nouveau_drm *drm = nouveau_drm(nv_encoder->base.base.dev);
++
++	return nv10_backlight_level(&drm->client.device.object);
++}
++
++static int
++nv10_set_intensity(struct backlight_device *bd)
++{
++	struct nouveau_encoder *nv_encoder = bl_get_data(bd);
++	struct nouveau_drm *drm = nouveau_drm(nv_encoder->base.base.dev);
++	struct nvif_object *device = &drm->client.device.object;
++	int val = backlight_get_brightness(bd);
++	u32 reg = nvif_rd32(device, NV10_PMC_BACKLIGHT) & 0x0000ffff;
++
++	if (val)
++		reg |= NV10_PMC_BACKLIGHT_ENABLE |
++		       ((0x158 + (65 + val * 190 / 127) * 3) << 16);
++
++	nvif_mask(device, NV_PCRTC_GPIO_EXT, 3, val ? 1 : 0);
++	nvif_wr32(device, NV10_PMC_BACKLIGHT, reg);
++
++	return 0;
++}
++
++static const struct backlight_ops nv10_bl_ops = {
++	.options = BL_CORE_SUSPENDRESUME,
++	.get_brightness = nv10_get_intensity,
++	.update_status = nv10_set_intensity,
++};
++
++static int
++nv10_backlight_init(struct nouveau_encoder *encoder,
++		    struct backlight_properties *props,
++		    const struct backlight_ops **ops)
++{
++	struct nouveau_drm *drm = nouveau_drm(encoder->base.base.dev);
++
++	if (!machine_is(powermac) || !pmac_has_backlight_type("mnca"))
++		return -ENODEV;
++
++	props->max_brightness = 127;
++	props->brightness = nv10_backlight_level(&drm->client.device.object) ?: 127;
++	*ops = &nv10_bl_ops;
++	return 0;
++}
++#endif
++
+ static int
+ nv40_get_intensity(struct backlight_device *bd)
+ {
+@@ -308,6 +385,10 @@ nouveau_backlight_init(struct drm_connector *connector)
+ 		nv_encoder = find_encoder(connector, DCB_OUTPUT_LVDS);
+ 	else if (connector->connector_type == DRM_MODE_CONNECTOR_eDP)
+ 		nv_encoder = find_encoder(connector, DCB_OUTPUT_DP);
++	/* The iMac G4 drives its internal panel over TMDS */
++	else if (connector->connector_type == DRM_MODE_CONNECTOR_DVII &&
++		 of_machine_is_compatible("PowerMac4,2"))
++		nv_encoder = find_encoder(connector, DCB_OUTPUT_TMDS);
+ 	else
+ 		return 0;
+ 
+@@ -319,6 +400,11 @@ nouveau_backlight_init(struct drm_connector *connector)
+ 		return -ENOMEM;
+ 
+ 	switch (device->info.family) {
++#ifdef CONFIG_PMAC_BACKLIGHT
++	case NV_DEVICE_INFO_V0_CELSIUS:
++		ret = nv10_backlight_init(nv_encoder, &props, &ops);
++		break;
++#endif
+ 	case NV_DEVICE_INFO_V0_CURIE:
+ 		ret = nv40_backlight_init(nv_encoder, &props, &ops);
+ 		break;
+-- 
+2.56.1
+
