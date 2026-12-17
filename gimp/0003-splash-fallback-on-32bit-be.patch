@@ -1,0 +1,22 @@
+--- a/images/meson.build
++++ b/images/meson.build
+@@ -11,7 +11,18 @@
+                        input : [ 'export-splash.py' ],
+                        output: [ 'gimp-splash.png', ],
+                        depends: [ gimp_exe_depends ],
+-                       command: [ gimp_exe, '-nidfs',
++                       # ArchPOWER: gimp-console aborts while rendering the splash on
++                       # 32-bit big endian (powerpc, espresso). The splash is purely
++                       # cosmetic, so fall back to a flat placeholder PNG if it fails.
++                       command: [ find_program('sh'), '-c',
++                                  '"$@" || { echo "WARNING: splash generation failed, using placeholder" >&2; ' +
++                                  'python3 -c "import zlib,struct,sys;' +
++                                  'c=lambda t,d:struct.pack(\'>I\',len(d))+t+d+struct.pack(\'>I\',zlib.crc32(t+d));' +
++                                  'w,h=640,360;raw=(b\'\\0\'+b\'\\x30\\x30\\x30\'*w)*h;' +
++                                  'open(sys.argv[1],\'wb\').write(b\'\\x89PNG\\r\\n\\x1a\\n\'+c(b\'IHDR\',struct.pack(\'>IIBBBBB\',w,h,8,2,0,0,0))+c(b\'IDAT\',zlib.compress(raw))+c(b\'IEND\',b\'\'))" ' +
++                                  'gimp-data/images/gimp-splash.png; }',
++                                  'sh',
++                                  gimp_exe, '-nidfs',
+                                   files('gimp-splash.xcf.xz'),
+                                   '--batch-interpreter', 'python-fu-eval',
+                                   '-b', '-', '--quit'],
