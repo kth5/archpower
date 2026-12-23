@@ -9,17 +9,15 @@ pkgname=(
   libxslt-docs
 )
 pkgver=1.1.45
-pkgrel=2
+pkgrel=5
 pkgdesc="XML stylesheet transformation library"
 url="https://gitlab.gnome.org/GNOME/libxslt/-/wikis/home"
 arch=(x86_64 powerpc64le powerpc64 powerpc espresso)
-license=(MIT)
+license=(X11)
 depends=(
   bash
   glibc
-  libgcrypt
   libxml2
-  xz
 )
 makedepends=(
   git
@@ -30,16 +28,58 @@ checkdepends=(
 )
 source=(
   "git+https://gitlab.gnome.org/GNOME/libxslt.git#tag=v$pkgver"
+
+  # Make test failures easier to fix
   0001-runtest-Print-output-causing-failure.patch
+
+  # Fix CVE-2026-9947
+  # https://chromium-review.googlesource.com/c/chromium/src/+/7778588
+  0002-Verify-dictionary-ownership-before-aliasing-attribut.patch
+
+  # Fix CVE-2026-11196
+  # https://chromium-review.googlesource.com/c/chromium/src/+/7779759
+  0003-Fix-type-confusion-in-xsltParseTemplateContent.patch
+
+  # Fix CVE-2026-125350
+  # https://chromium-review.googlesource.com/c/chromium/src/+/8762073
+  0004-Fix-use-after-free-in-direct-pattern-match-cache.patch
+
+  # Fix CVE-2026-153182
+  # https://chromium-review.googlesource.com/c/chromium/src/+/8975195
+  0005-Fix-key-pattern-parsing-and-validate-node-document-i.patch
+
+  # Fix CVE-2026-153231
+  # https://chromium-review.googlesource.com/c/chromium/src/+/8775830
+  0006-Check-element-node-type-in-xsltLoadStylesheetPI.patch
+
+  # Fix CVE-2026-153258
+  # https://chromium-review.googlesource.com/c/chromium/src/+/8974811
+  0007-Check-allocation-failure-in-xsltAddTextString.patch
+  # https://chromium-review.googlesource.com/c/chromium/src/+/8977511
+  0008-Traverse-xslt-data-structures-better-when-normalizin.patch
 )
 b2sums=('5370da9c8febd177b3a19e7b2e443674277b5b8e6c88a7563b789fba1c1dbc1ddcfaab5732d42cd8145a57665ee00968e8a3a7e704b4d2f9dcd6eab0791480b3'
-        '23c696c4201d0227c71ec12fc19ed23e5997d235b5d001a52e41a3cc2da0f4ddf62f54652927fde460ccda82eaff23a4f23b2cece491c5b58cfd78ee3d93ce3f')
+        '23c696c4201d0227c71ec12fc19ed23e5997d235b5d001a52e41a3cc2da0f4ddf62f54652927fde460ccda82eaff23a4f23b2cece491c5b58cfd78ee3d93ce3f'
+        '8b1cd9dcc36683d919de06af9dec3e2ae3ea8980c626c6b76b371674e8526699379bf40458457fed933bd35448fecbfde93d28163fd12404cad2cb55573d73be'
+        'c723e3ba524904218fb15bea04018cff3bbd6ad486211a1b06121bf50340f7ad6c725ddff2df6ac78474e7d8ead4e52f5dfb8c815388d1ab8f9d059499f86f0a'
+        '0a8a795723b032771df6317d7a94371352fbcac96d73ea798257854f0177e5fd2607685060a16dd354a64cee10b5d50fc21d8b52d31514d714e22f4aa0c9fbf5'
+        '25b1fc4c55d11bd589d4cd25793c53d13a7bd2ba9f783814f35bfe3d72934d81783bef70224197ee9695b8d966b95b50782704de2b166819d411b0f120d83a21'
+        'fe80bc0b670f58e875f1b64ec7011c14d5c3a3771c16b30b43a9a2917aaab6c8ac5dec969f6d8fe7ca0f0ecc807661e5cb0194cb976bfb21221fb3b69c7b6d9a'
+        'fe4a7da5f6d8126d755baf5f36d6933443a97ac45ee15a0328a652af7ed290f43f57e53309724db5cca1d43e1193ad6abcc497e606215fce515f2f5ee96e8a4e'
+        '3b84c5745e171245dfe607ea3c378cbe5ac4e70ff6877a8e5b3ff2eeff0c46074e74faef1dd34a38fa65adf693f948a975085cd13c1a379ac597fd1eb1f82564')
 
 prepare() {
   cd libxslt
 
-  # Make test failures easier to fix
-  git apply -3 ../0001-runtest-Print-output-causing-failure.patch
+  local src
+  for src in "${source[@]}"; do
+    src="${src%%::*}"
+    src="${src##*/}"
+    src="${src%.zst}"
+    [[ $src = *.patch ]] || continue
+    echo "Applying patch $src..."
+    git apply -3 "../$src"
+  done
 
   NOCONFIGURE=1 ./autogen.sh
 }
@@ -51,8 +91,6 @@ build() {
     --localstatedir=/var
     --disable-static
     --with-python=/usr/bin/python
-    --with-debugger # tde-tdewebdev
-    --with-profiler
   )
 
   cd libxslt
